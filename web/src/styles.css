@@ -4294,6 +4294,17 @@ a.btn {
 
 /* ---- Scheduled (prompts kept for a date) ----------------------------------- */
 
+/* One line in a narrow sidebar: the date gets cut, never wrapped. */
+.scheduled-line .usage-sum {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.scheduled-next {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Set like the Security line, right above it; the two share one rule. */
 .scheduled-line + .security-line {
   margin-top: 0;

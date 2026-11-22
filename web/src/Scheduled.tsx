@@ -115,7 +115,7 @@ function useNow(): number {
 
 // ---- Sidebar line -----------------------------------------------------------
 
-/** "Scheduled · 3 · next Mon 09:00" under the projects; opens the list. */
+/** "Scheduled  3 · Mon 09:00" under the projects, on one line; opens the list. */
 export function ScheduledLine({ items }: { items: ScheduledItem[] }) {
   const now = useNow();
   const next = items.find((i) => i.state === 'waiting');
@@ -123,7 +123,11 @@ export function ScheduledLine({ items }: { items: ScheduledItem[] }) {
     <button className="usage-head security-line scheduled-line" onClick={openScheduled} title="Prompts kept for a date">
       <CalendarClock size={12} />
       <span>Scheduled</span>
-      <span className="usage-sum">{items.length ? (next ? `${items.length} · next ${whenLabel(next.at, now)}` : `${items.length}`) : 'none'}</span>
+      <span className="usage-sum" title={next ? `Next: ${whenLabel(next.at, now)}` : undefined}>
+        {items.length ? items.length : 'none'}
+        {next && <i>·</i>}
+        {next && <span className="scheduled-next">{whenLabel(next.at, now)}</span>}
+      </span>
       <ChevronRight size={13} className="chevron" />
     </button>
   );
