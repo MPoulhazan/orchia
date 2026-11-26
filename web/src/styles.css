@@ -3350,6 +3350,35 @@ a.conn-state:hover {
   gap: 5px;
 }
 
+/* Started by another session's Claude: links back to it. */
+.pane-origin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.pane-origin:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.pane-origin:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
 .tab-copy {
   display: grid;
   flex: none;

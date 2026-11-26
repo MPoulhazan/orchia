@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "orchia": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/orchia.mjs"],
+      "env": {
+        "ORCHIA_SESSION_ID": "${ORCHIA_SESSION_ID}",
+        "ORCHIA_TOKEN": "${ORCHIA_TOKEN}",
+        "ORCHIA_PORT": "${ORCHIA_PORT}"
+      }
+    }
+  }
+}

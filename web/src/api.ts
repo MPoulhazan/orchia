@@ -103,6 +103,8 @@ export interface SessionInfo {
   lotRun: { state: 'running' | 'blocked' | 'done'; n: number; total: number } | null;
   /** Set when the session works in its own copy; `cwd` is then the copy. */
   copy: SessionCopy | null;
+  /** Set when another session's Claude started this one (Orchia's start_session tool); `name` as it was then. */
+  startedBy: { sessionId: string; projectId: string; name: string } | null;
 }
 
 /** A project allow rule: "Run" + `npm test *`. `rule` is how settings spell it: `Bash(npm test:*)`. */

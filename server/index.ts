@@ -28,7 +28,8 @@ import { LaterStore } from './later.ts';
 import { ScheduleStore, parseScheduled } from './schedule.ts';
 import { PullRequestWatcher, promptFor } from './pullRequests.ts';
 import { IssueLabelWatcher } from './issueLabels.ts';
-import type { LaunchChoices, SessionInfo } from './session.ts';
+import type { LaunchChoices, SessionInfo, StartedBy } from './session.ts';
+import { findProject } from './handoff.ts';
 import { claudeProjectSuggestions, homeFolder, listFolder } from './folders.ts';
 import { gitSummary, limitsFromStatusLine, type RateLimits } from './inspector.ts';
 import { projectDiet } from './tokenDiet.ts';
@@ -78,7 +79,8 @@ const schedule = new ScheduleStore();
 const answerCounts = new AnswerCounts();
 /** Pull request cards put off with ✕ or handed to Claude: back with the next commit's result. */
 const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.json'));
-Session.compactAt = () => (settings.get().compactBetweenTasks ? COMPACT_AT : null);
+Session.port = PORT;
+Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
 const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext });
 
@@ -644,7 +646,7 @@ function parseChoices(body: any): LaunchChoices {
 }
 
 /** New sessions start from the settings; the request can override model and effort. */
-function createSession(projectId: string, cols?: number, rows?: number, choices?: Partial<LaunchChoices>, copy?: { name: string; copy: SessionCopy }): Session {
+function createSession(projectId: string, cols?: number, rows?: number, choices?: Partial<LaunchChoices>, copy?: { name: string; copy: SessionCopy }, startedBy?: StartedBy): Session {
   const project = projects.get(projectId);
   if (!project) throw new HttpError(404, 'Project not found');
   const defaults = settings.get();
@@ -653,6 +655,7 @@ function createSession(projectId: string, cols?: number, rows?: number, choices?
     cwd: project.path,
     name: copy?.name ?? nextSessionName(projectId),
     copy: copy?.copy,
+    startedBy,
     hookSettings,
     cols,
     rows,
@@ -697,6 +700,63 @@ async function newSession(body: any) {
     throw new HttpError(500, `Could not make a copy of the project: ${(err as Error).message}`);
   }
   return createSession(project.id, body.cols, body.rows, choices, { name, copy }).info();
+}
+
+// ---- Sessions started by another session's Claude (plugin MCP server) --------
+
+/** The session calling from the plugin's MCP server, by its own token; never the UI or another program. */
+function callingSession(req: http.IncomingMessage): Session {
+  const session = reportingSession(req);
+  if (!session) throw new HttpError(403, 'Only a session started by Orchia can do this');
+  return session;
+}
+
+/**
+ * Claude asked to hand work to another project: a session there, in its own copy when
+ * another one is busy in the folder (no one is around to answer "ask"), with the prompt queued.
+ */
+async function startSessionFor(from: Session, body: any) {
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  if (!prompt) throw new HttpError(400, 'Give the prompt the new session should work on');
+  if (prompt.length > 20000) throw new HttpError(400, 'The prompt is too long (20,000 characters at most)');
+  const found = findProject(projects.list(), String(body.project ?? ''));
+  if ('error' in found) throw new HttpError(404, found.error);
+  const project = found.project;
+  const busy = [...sessions.values()].some((s) => s.projectId === project.id && !s.copy && s.status === 'running');
+  const mode = project.copyMode ?? 'ask';
+  const wantsCopy = mode === 'copy' || (mode !== 'same' && busy);
+  const startedBy: StartedBy = { sessionId: from.id, projectId: from.projectId, name: from.name };
+  let session: Session;
+  if (wantsCopy && (await canCopy(project.path))) {
+    const name = nextSessionName(project.id);
+    let copy: SessionCopy;
+    try {
+      copy = await createCopy(project.path, name);
+    } catch (err) {
+      throw new HttpError(500, `Could not make a copy of the project: ${(err as Error).message}`);
+    }
+    session = createSession(project.id, undefined, undefined, undefined, { name, copy }, startedBy);
+  } else {
+    session = createSession(project.id, undefined, undefined, undefined, undefined, startedBy);
+  }
+  session.enqueue(prompt);
+  return { ...startedReport(session), project: project.name };
+}
+
+/** What the calling Claude learns about a session it started: enough to follow it, nothing more. */
+function startedReport(session: Session) {
+  const info = session.info();
+  return {
+    sessionId: info.id,
+    name: info.name,
+    status: info.status,
+    activity: info.activity,
+    detail: info.detail,
+    waitingForUser: !!info.permission || !!info.summary?.question,
+    queued: info.queue.length,
+    copy: info.copy ? { branch: info.copy.branch, path: info.copy.path } : null,
+    lastTurn: info.summary,
+  };
 }
 
 // Sessions from the previous run come back suspended; the UI resumes them when shown.
@@ -1006,6 +1066,24 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/sessions$/, async (req) => {
     const body = await readJson(req);
     return newSession(body);
+  }],
+
+  // Called by the plugin's MCP server, with the calling session's own token.
+  ['GET', /^\/api\/agent\/projects$/, (req) => {
+    const from = callingSession(req);
+    return projects.list().map((p) => ({ name: p.name, path: p.path, current: p.id === from.projectId }));
+  }],
+  ['POST', /^\/api\/agent\/sessions$/, async (req) => {
+    const from = callingSession(req);
+    const session = await startSessionFor(from, await readJson(req));
+    return session;
+  }],
+  ['GET', /^\/api\/agent\/sessions\/([\w-]+)$/, (req, _url, [id]) => {
+    const from = callingSession(req);
+    const session = sessions.get(id);
+    // Only the sessions this one started: a Claude cannot read the others.
+    if (!session || session.startedBy?.sessionId !== from.id) throw new HttpError(404, 'No session with this id was started from here');
+    return startedReport(session);
   }],
 
   ['PATCH', /^\/api\/settings$/, async (req) => {

@@ -1,5 +1,5 @@
 import type { ITheme } from '@xterm/xterm';
-import { CircleDot, GitBranch, LayoutGrid, Maximize2, PanelRight, RotateCcw, Square, SquareTerminal, X } from 'lucide-react';
+import { CircleDot, CornerDownRight, GitBranch, LayoutGrid, Maximize2, PanelRight, RotateCcw, Square, SquareTerminal, X } from 'lucide-react';
 import { api, type Project, type SessionInfo } from './api';
 import { TerminalView } from './TerminalView';
 import { useState, type HTMLAttributes } from 'react';
@@ -19,6 +19,8 @@ import { ProjectIcon } from './ProjectIcon';
 interface Props {
   session: SessionInfo;
   project: Project | null;
+  /** The session whose Claude started this one: its label, and how to open it while it is still there. */
+  origin?: { label: string; onOpen: (() => void) | null } | null;
   theme: ITheme;
   /** Grid cell: tighter header, smaller font, actions to maximize or leave the grid. */
   compact?: boolean;
@@ -80,6 +82,17 @@ export function SessionPane(props: Props) {
               {session.cwd}
             </span>
           ))}
+        {!compact && props.origin && (
+          <button
+            className="pane-origin"
+            disabled={!props.origin.onOpen}
+            title={props.origin.onOpen ? `Started by Claude in ${props.origin.label}. Open that session` : `Started by Claude in ${props.origin.label}, which is gone now`}
+            onClick={props.origin.onOpen ?? undefined}
+          >
+            <CornerDownRight size={12} />
+            from {props.origin.label}
+          </button>
+        )}
         {!compact && session.copy && <ViewToggle count={changes.data?.files.length ?? 0} showChanges={showChanges} onChange={(on) => setChangesFor(on ? session.id : null)} />}
         <ModelPicker session={session} />
         {!compact && <ModeChip session={session} />}

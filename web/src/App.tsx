@@ -82,6 +82,14 @@ export function App() {
   const lastTabs = useRef<string[]>([]);
   if (selected) lastTabs.current = sessions.filter((s) => s.projectId === selected.projectId).map((s) => s.id);
   const projectOf = (s: SessionInfo) => projects.find((p) => p.id === s.projectId) ?? null;
+  /** "Lilaos / Session 2" for a session another session's Claude started, and a way back to it while it exists. */
+  const originOf = (s: SessionInfo) => {
+    if (!s.startedBy) return null;
+    const from = s.startedBy;
+    const live = sessions.find((x) => x.id === from.sessionId);
+    const projectName = projects.find((p) => p.id === from.projectId)?.name ?? 'another project';
+    return { label: `${projectName} / ${live?.name ?? from.name}`, onOpen: live ? () => open(live.id) : null };
+  };
 
   const gridMax = GRID_CAPACITY[layout];
   const gridSessions = gridIds
@@ -457,6 +465,7 @@ export function App() {
                   tabbed
                   session={selected}
                   project={selectedProject}
+                  origin={originOf(selected)}
                   theme={terminalTheme}
                   focusKey={focusKey}
                   inGrid={gridIds.includes(selected.id)}

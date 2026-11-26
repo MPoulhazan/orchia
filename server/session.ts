@@ -80,6 +80,15 @@ export interface SessionInfo {
   lotRun: LotRun | null;
   /** Set when the session works in its own copy of the repository; `cwd` is then the copy. */
   copy: SessionCopy | null;
+  /** Set when another session's Claude started this one through Orchia's MCP tool. */
+  startedBy: StartedBy | null;
+}
+
+/** The session whose Claude started this one, as it was named then. */
+export interface StartedBy {
+  sessionId: string;
+  projectId: string;
+  name: string;
 }
 
 export interface QueuedPrompt {
@@ -128,6 +137,7 @@ export interface SessionRecord extends Partial<LaunchChoices> {
   turns?: number;
   autoName?: boolean;
   approved?: Record<string, number>;
+  startedBy?: StartedBy | null;
 }
 
 /** A PermissionRequest hook kept open until someone answers it. */
@@ -151,6 +161,7 @@ interface SessionOptions extends Partial<LaunchChoices> {
   rows?: number;
   /** Works in this copy instead of the project folder. */
   copy?: SessionCopy | null;
+  startedBy?: StartedBy | null;
   /** Bring back a session from a previous server run, without starting claude yet. */
   restore?: SessionRecord;
 }
@@ -233,6 +244,9 @@ export class Session extends EventEmitter {
   lastConnector: { toolPrefix: string; at: number } | null = null;
   /** Shared with the hooks so only this session's claude can report its activity. */
   readonly token = randomBytes(24).toString('hex');
+  readonly startedBy: StartedBy | null;
+  /** Orchia's port, for the plugin's MCP server to call back. Set once by the server. */
+  static port = 0;
 
   private held: HeldPermission[] = [];
   /** A plan waiting for review that splits into lots; answering it approves lot 1 only. */
@@ -252,6 +266,7 @@ export class Session extends EventEmitter {
     this.id = restore?.id ?? randomUUID();
     this.projectId = opts.projectId;
     this.copy = restore?.copy ?? opts.copy ?? null;
+    this.startedBy = restore?.startedBy ?? opts.startedBy ?? null;
     this.cwd = this.copy?.path ?? opts.cwd;
     this.name = restore?.name ?? opts.name;
     this.autoName = restore ? (restore.autoName ?? /^Session \d+$/.test(restore.name)) : true;
@@ -304,7 +319,7 @@ export class Session extends EventEmitter {
       ...(this.effortChoice ? ['--effort', this.effortChoice] : []),
       ...(this.permissionMode ? ['--permission-mode', this.permissionMode] : []),
       ...(this.copy ? ['--append-system-prompt', copyInstructions(this.copy)] : []),
-      // Orchia's own commands (/lots), for this session only.
+      // Orchia's own commands (/lots) and MCP server (start a session in another project), for this session only.
       '--plugin-dir',
       PLUGIN_DIR,
     ]);
@@ -319,6 +334,7 @@ export class Session extends EventEmitter {
         COLORTERM: 'truecolor',
         ORCHIA_SESSION_ID: this.id,
         ORCHIA_TOKEN: this.token,
+        ORCHIA_PORT: String(Session.port),
         ORCHIA_USER_STATUSLINE: userStatusLine(this.cwd) ?? '',
       },
     });
@@ -927,6 +943,7 @@ export class Session extends EventEmitter {
       lotBlocked: this.lotBlocked,
       lotRun: this.lotRun(),
       copy: this.copy,
+      startedBy: this.startedBy,
     };
   }
 
@@ -952,6 +969,7 @@ export class Session extends EventEmitter {
       queue: this.queue,
       copy: this.copy,
       autoName: this.autoName,
+      startedBy: this.startedBy,
     };
   }
 }
