@@ -4595,3 +4595,9 @@ textarea.schedule-input {
   color: var(--text-faint);
   text-decoration: line-through;
 }
+
+/* Remote Control on: the phone chip reads as active. */
+.phone-chip[data-on='true'] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}

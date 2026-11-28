@@ -7,6 +7,7 @@ import { ConfirmButton } from './ui';
 import { Proof, StatusDot, filesChanged, statusLabel, statusOf, timeAgo, waitingText } from './status';
 import { ModelPicker } from './ModelPicker';
 import { ModeChip } from './ModeChip';
+import { PhoneChip } from './PhoneChip';
 import { Help } from './HelpCard';
 import { HELP } from './help';
 import { PermissionButtons, PermissionText } from './Permission';
@@ -96,6 +97,7 @@ export function SessionPane(props: Props) {
         {!compact && session.copy && <ViewToggle count={changes.data?.files.length ?? 0} showChanges={showChanges} onChange={(on) => setChangesFor(on ? session.id : null)} />}
         <ModelPicker session={session} />
         {!compact && <ModeChip session={session} />}
+        {!compact && <PhoneChip session={session} />}
         <StatusText session={session} compact={compact} />
         {compact && <QueueBadge session={session} />}
         <span className="pane-spacer" />

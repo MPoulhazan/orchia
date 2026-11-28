@@ -408,11 +408,34 @@ try {
   const saved = await api('PATCH', '/api/settings', { remoteControl: true });
   if (saved.remoteControl !== true) throw new Error('Remote Control was not saved');
   const before = launches().length;
-  await api('POST', '/api/sessions', { projectId, cols: 100, rows: 30 });
+  const { id: phoneSession } = await api('POST', '/api/sessions', { projectId, cols: 100, rows: 30 });
   const launched = await until('the Remote Control launch', async () => launches()[before] ?? null);
   if (launched.at(-1) !== '--remote-control') throw new Error(`Remote Control was not passed: ${JSON.stringify(launched)}`);
+  if (!(await session(phoneSession)).remoteControl) throw new Error('The new session does not say Remote Control is on');
   await api('PATCH', '/api/settings', { remoteControl: false });
   step('starts sessions with Remote Control once turned on, and not before');
+
+  // The phone button: refused while Claude waits on a request, relaunches an idle session with or without the flag.
+  await until('the new session waiting', async () => (await session(phoneSession))?.activity === 'waiting' || null);
+  const refused = await fetch(`${BASE}/api/sessions/${phoneSession}/remote-control`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) });
+  if (refused.status !== 409) throw new Error(`Turning Remote Control off while Claude waits answered ${refused.status}`);
+  const toggle = async (on) => {
+    const count = launches().length;
+    await api('POST', `/api/sessions/${id}/remote-control`, { on });
+    const args = await until('the relaunch', async () => launches()[count] ?? null);
+    if (args.includes('--remote-control') !== on) throw new Error(`Relaunch with Remote Control ${on ? 'on' : 'off'} got ${JSON.stringify(args)}`);
+    if ((await session(id)).remoteControl !== on) throw new Error(`The session does not say Remote Control is ${on ? 'on' : 'off'}`);
+  };
+  await toggle(true);
+  // The fake claude replays its turn on relaunch: answer its request so the session is idle again.
+  const replayed = await until('the relaunched session asking', async () => {
+    const s = await session(id);
+    return s?.activity === 'waiting' && s.permission ? s : null;
+  });
+  await api('POST', `/api/sessions/${id}/permission`, { id: replayed.permission.id, allow: true });
+  await until('the relaunched session idle', async () => (await session(id))?.activity === 'idle');
+  await toggle(false);
+  step('the phone button relaunches a session with or without Remote Control, never mid-request');
 
   console.log('\nSmoke test passed');
 } catch (err) {

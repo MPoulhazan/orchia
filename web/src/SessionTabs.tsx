@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { GitBranch, Plus, X } from 'lucide-react';
+import { GitBranch, Plus, Smartphone, X } from 'lucide-react';
 import type { SessionInfo } from './api';
 import { ConfirmButton, RenameInput } from './ui';
 import { StatusDot, statusLabel, statusOf, waitingText } from './status';
@@ -52,6 +52,11 @@ export function SessionTabs({ sessions, selectedId, onSelect, onClose, onRename,
             {!editing && s.copy && (
               <span className="tab-copy" title={`Works in its own copy, on ${s.copy.branch}`}>
                 <GitBranch size={12} />
+              </span>
+            )}
+            {!editing && s.remoteControl && (
+              <span className="tab-copy" title="Remote Control on: continue it from the Claude app">
+                <Smartphone size={12} />
               </span>
             )}
             {!editing && <QueueBadge session={s} />}

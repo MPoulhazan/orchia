@@ -104,6 +104,8 @@ export interface SessionInfo {
   lotRun: { state: 'running' | 'blocked' | 'done'; n: number; total: number } | null;
   /** Set when the session works in its own copy; `cwd` is then the copy. */
   copy: SessionCopy | null;
+  /** Launched with Claude Code's Remote Control, so it can be continued from the Claude app. */
+  remoteControl: boolean;
   /** Set when another session's Claude started this one (Orchia's start_session tool); `name` as it was then. */
   startedBy: { sessionId: string; projectId: string; name: string } | null;
 }
@@ -506,6 +508,8 @@ export const api = {
   /** Relaunches on the same conversation; leaving out the mode keeps the session's. */
   configureSession: (id: string, model: string | null, effort: string | null, permissionMode?: PermissionMode | null) =>
     request(`/api/sessions/${id}/config`, 'POST', permissionMode === undefined ? { model, effort } : { model, effort, permissionMode }),
+  /** Relaunches a running session on the same conversation, with or without Remote Control. */
+  setRemoteControl: (id: string, on: boolean) => request(`/api/sessions/${id}/remote-control`, 'POST', { on }),
   resumeSession: (id: string) => request(`/api/sessions/${id}/resume`, 'POST'),
   /** Keeps the conversation unless `fresh`. */
   stopSession: (id: string) => request(`/api/sessions/${id}/stop`, 'POST'),

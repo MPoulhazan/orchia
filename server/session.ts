@@ -86,6 +86,8 @@ export interface SessionInfo {
   copy: SessionCopy | null;
   /** Set when another session's Claude started this one through Orchia's MCP tool. */
   startedBy: StartedBy | null;
+  /** Launched with Claude Code's Remote Control, so it can be continued from the Claude app. */
+  remoteControl: boolean;
 }
 
 /** The session whose Claude started this one, as it was named then. */
@@ -142,6 +144,7 @@ export interface SessionRecord extends Partial<LaunchChoices> {
   autoName?: boolean;
   approved?: Record<string, number>;
   startedBy?: StartedBy | null;
+  remoteControl?: boolean;
 }
 
 /** A PermissionRequest hook kept open until someone answers it. */
@@ -166,6 +169,8 @@ interface SessionOptions extends Partial<LaunchChoices> {
   /** Works in this copy instead of the project folder. */
   copy?: SessionCopy | null;
   startedBy?: StartedBy | null;
+  /** Start claude with Remote Control (the setting for new sessions). */
+  remoteControl?: boolean;
   /** Bring back a session from a previous server run, without starting claude yet. */
   restore?: SessionRecord;
 }
@@ -180,8 +185,6 @@ interface SessionOptions extends Partial<LaunchChoices> {
 export class Session extends EventEmitter {
   /** The context share above which to compact before the next queued prompt; null: never. Set by the server from the settings. */
   static compactAt: () => number | null = () => null;
-  /** Read at each launch: start claude with Remote Control, so the session can be continued from the Claude app. */
-  static remoteControl: () => boolean = () => false;
 
   readonly id: string;
   readonly projectId: string;
@@ -204,6 +207,8 @@ export class Session extends EventEmitter {
   effortChoice: string | null;
   /** Set at creation from the settings, or from the mode chip; Shift+Tab in the terminal changes it for the current run only. */
   permissionMode: PermissionMode | null;
+  /** Launch claude with Remote Control. Set at creation from the settings, then with the session's phone button. */
+  remoteControl: boolean;
   /** The mode Claude Code reports in its hooks (after Shift+Tab too); null until the first hook of this run. */
   liveMode: string | null = null;
   /** Inspector data for the current conversation. */
@@ -294,6 +299,7 @@ export class Session extends EventEmitter {
     this.modelChoice = restore?.modelChoice ?? opts.modelChoice ?? null;
     this.effortChoice = restore?.effortChoice ?? opts.effortChoice ?? null;
     this.permissionMode = restore ? (restore.permissionMode ?? null) : (opts.permissionMode ?? null);
+    this.remoteControl = restore ? restore.remoteControl === true : opts.remoteControl === true;
     this.usage = restore?.usage ?? null;
     this.plan = restore?.plan ?? [];
     this.turns = restore?.turns ?? 0;
@@ -341,7 +347,7 @@ export class Session extends EventEmitter {
       '--plugin-dir',
       PLUGIN_DIR,
       // No name: an automatic session name can be the start of the first prompt. Claude Code names it after the computer.
-      ...(Session.remoteControl() ? ['--remote-control'] : []),
+      ...(this.remoteControl ? ['--remote-control'] : []),
     ]);
     const proc = pty.spawn(file, args, {
       name: 'xterm-256color',
@@ -417,6 +423,14 @@ export class Session extends EventEmitter {
     this.liveMode = null; // the relaunch starts in the chosen mode
     this.model = null; // unknown until Claude reports it
     this.restart({ fresh: false, hasTranscript });
+  }
+
+  /** Turn Remote Control on or off: a running session relaunches on the same conversation, an ended one keeps it for its next start. */
+  setRemoteControl(on: boolean, hasTranscript: boolean) {
+    if (on === this.remoteControl) return;
+    this.remoteControl = on;
+    if (this.status === 'running') this.restart({ fresh: false, hasTranscript });
+    else this.emit('change');
   }
 
   trackModel(model: string | null) {
@@ -1088,6 +1102,7 @@ export class Session extends EventEmitter {
       lotRun: this.lotRun(),
       copy: this.copy,
       startedBy: this.startedBy,
+      remoteControl: this.remoteControl,
     };
   }
 
@@ -1114,6 +1129,7 @@ export class Session extends EventEmitter {
       copy: this.copy,
       autoName: this.autoName,
       startedBy: this.startedBy,
+      remoteControl: this.remoteControl,
     };
   }
 }

@@ -134,8 +134,8 @@ export function SettingsDialog(props: {
           <section className="settings-section">
             <h3>Claude app</h3>
             <Field
-              label="Remote Control"
-              description="Starts each session with Claude Code's Remote Control, so you can read it, type in it and answer its requests from the Claude app on your phone or claude.ai/code. The conversation then goes through Anthropic's servers, which already run the model; it never goes through Orchia Cloud. Applies to sessions started or restarted from now on. The first time, Claude Code asks in the terminal to enable it. Needs a claude.ai sign-in (Pro, Max, Team or Enterprise); turn on “Require trusted devices” in the Claude app to need Face ID, Touch ID or a passkey."
+              label="Remote Control for new sessions"
+              description="Starts new sessions with Claude Code's Remote Control, so you can read them, type in them and answer their requests from the Claude app on your phone or claude.ai/code. Each session also has a phone button in its header to turn it on or off. The conversation then goes through Anthropic's servers, which already run the model; it never goes through Orchia Cloud. The first time, Claude Code asks in the terminal to enable it. Needs a claude.ai sign-in (Pro, Max, Team or Enterprise); turn on “Require trusted devices” in the Claude app to need Face ID, Touch ID or a passkey."
             >
               <Options items={ON_OFF} value={settings.remoteControl ? 'on' : 'off'} onChange={(v) => change({ remoteControl: v === 'on' })} />
             </Field>

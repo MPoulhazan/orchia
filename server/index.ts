@@ -83,7 +83,6 @@ const answerCounts = new AnswerCounts();
 const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.json'));
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
-Session.remoteControl = () => settings.get().remoteControl;
 startPasteCleanup();
 const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, answerQuestion: remoteAnswerQuestion });
 
@@ -731,6 +730,7 @@ function createSession(projectId: string, cols?: number, rows?: number, choices?
     modelChoice: choices?.modelChoice ?? defaults.model,
     effortChoice: choices?.effortChoice ?? defaults.effort,
     permissionMode: defaults.permissionMode,
+    remoteControl: defaults.remoteControl,
   });
   addSession(session);
   broadcast();
@@ -1191,6 +1191,18 @@ const routes: [string, RegExp, Handler][] = [
       throw new HttpError(409, 'Claude is busy. Try again once it is idle.');
     }
     session.configure(choices, hasTranscript(session.claudeSessionId));
+    return { ok: true };
+  }],
+  ['POST', /^\/api\/sessions\/([\w-]+)\/remote-control$/, async (req, _url, [id]) => {
+    const session = findSession(id);
+    const body = await readJson(req);
+    if (typeof body.on !== 'boolean') throw new HttpError(400, 'on must be true or false');
+    // Turning it on or off relaunches claude, which would cut a turn or a pending request.
+    if (session.status === 'running' && (session.activity === 'working' || session.activity === 'waiting')) {
+      throw new HttpError(409, 'Claude is busy. Try again once it is idle.');
+    }
+    session.setRemoteControl(body.on, hasTranscript(session.claudeSessionId));
+    broadcast();
     return { ok: true };
   }],
   ['PATCH', /^\/api\/sessions\/([\w-]+)$/, async (req, _url, [id]) => {
