@@ -83,7 +83,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -226,9 +226,25 @@ function remoteSessions(): RemoteSession[] | null {
         // The command can hold a token: only its masked form leaves.
         stuck: info.stuck ? clip(redactSecrets(info.stuck), 160) : null,
         ready: settings.get().remoteStartRuns ? s.remoteReady() : null,
+        pauseAfterLot: info.pauseAfterLot,
       },
     ];
   });
+}
+
+/**
+ * "Pause after this lot" from the cloud's Runs page. Pausing only holds the next lot back, so listing
+ * the sessions is enough; lifting a pause already in effect sends the next lot, as Run next lot does.
+ */
+function remotePause(sessionId: string, on: boolean): string | null {
+  const { remoteSessions: listed, remoteRunNext } = settings.get();
+  if (!listed) return 'Sessions on Orchia Cloud is turned off in Orchia on this computer.';
+  const session = sessions.get(sessionId);
+  if (!session) return 'This session is no longer running.';
+  if (!on && session.info().queueHeld === 'paused' && !remoteRunNext) {
+    return 'Run next lot from Orchia Cloud is turned off in Orchia on this computer: resume it there.';
+  }
+  return session.setPauseAfterLot(on);
 }
 
 /** "Start" on the cloud's Runs page. Only IDs arrive: the plan and its lots were written on this computer. */
@@ -1422,6 +1438,13 @@ const routes: [string, RegExp, Handler][] = [
     const body = await readJson(req);
     if (typeof body.command !== 'string') throw new HttpError(400, 'Expected { command }');
     const refused = findSession(id).runCommand(body.command);
+    if (refused) throw new HttpError(409, refused);
+    return { ok: true };
+  }],
+  ['POST', /^\/api\/sessions\/([\w-]+)\/pause$/, async (req, _url, [id]) => {
+    const body = await readJson(req);
+    if (typeof body.on !== 'boolean') throw new HttpError(400, 'Expected { on }');
+    const refused = findSession(id).setPauseAfterLot(body.on);
     if (refused) throw new HttpError(409, refused);
     return { ok: true };
   }],

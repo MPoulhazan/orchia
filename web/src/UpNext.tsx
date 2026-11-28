@@ -15,6 +15,7 @@ const HELD: Record<NonNullable<SessionInfo['queueHeld']>, string> = {
   typing: "Waiting: Claude's prompt has text in it. Send it or clear it, or send the next one anyway.",
   stopped: 'Paused: the last turn was stopped before it finished.',
   blocked: 'Paused: the last lot ended without saying it was done.',
+  paused: 'Paused after the last lot, as you asked.',
 };
 
 /**
@@ -79,6 +80,16 @@ export function UpNext({ session }: { session: SessionInfo }) {
                 Send now
               </button>
             </>
+          ) : run?.state === 'running' && session.activity === 'working' ? (
+            // Never stops Claude: only the next lot waits once this one ends.
+            <button
+              className="btn btn-secondary upnext-send"
+              aria-pressed={session.pauseAfterLot}
+              title={session.pauseAfterLot ? 'The next lot will wait. Click to let it go on its own.' : 'Let this lot finish, then wait before the next one'}
+              onClick={() => api.pauseAfterLot(session.id, !session.pauseAfterLot).catch(() => {})}
+            >
+              {session.pauseAfterLot ? 'Pausing after this lot' : 'Pause after this lot'}
+            </button>
           ) : (
             <span className="upnext-hint">sent one at a time when Claude finishes, never while you type</span>
           )}

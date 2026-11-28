@@ -91,7 +91,9 @@ export interface RemoteSession {
   lot: { n: number; total: number } | null;
   costUsd: number | null;
   /** What Up next holds back, while "Run next lot from Orchia Cloud" is on: its ID, never its text. */
-  next: { id: string; held: 'stopped' | 'blocked' } | null;
+  next: { id: string; held: 'stopped' | 'blocked' | 'paused' } | null;
+  /** "Pause after this lot" is on: the next lot waits once the lot under way ends. */
+  pauseAfterLot: boolean;
   /** The check failing again and again in this turn ("`npm test` failed 3 times"), masked and cut. */
   stuck: string | null;
   /** A run of lots ready and not started, while "Start runs from Orchia Cloud" is on: its ID and count, never its text. */
@@ -188,6 +190,8 @@ export interface CloudHooks {
   runNext: (sessionId: string, itemId: string) => string | null;
   /** Starts a run of lots ready on this computer, by ID; returns why it was refused, or null once started. */
   startRun: (sessionId: string, readyId: string) => string | null;
+  /** Turns "Pause after this lot" on or off; returns why it was refused, or null once done. */
+  pause: (sessionId: string, on: boolean) => string | null;
   /** Applies, or undoes, a token diet change asked from the Usage page; returns why it was refused, or null once done. */
   diet: (project: string, key: string, undo: boolean) => Promise<string | null>;
 }
@@ -392,6 +396,11 @@ export class CloudLink {
       if (msg.type === 'start-run' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.readyId === 'string';
         const error = ok ? this.hooks.startRun(msg.sessionId, msg.readyId) : 'Malformed request';
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
+      }
+      if (msg.type === 'pause' && typeof msg.requestId === 'string') {
+        const ok = typeof msg.sessionId === 'string' && typeof msg.on === 'boolean';
+        const error = ok ? this.hooks.pause(msg.sessionId, msg.on) : 'Malformed request';
         ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
       }
       if (msg.type === 'run-next' && typeof msg.requestId === 'string') {

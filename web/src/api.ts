@@ -94,7 +94,8 @@ export interface SessionInfo {
   /** Prompts sent one at a time when Claude finishes a turn. */
   queue: { id: string; text: string; lot?: { n: number; total: number; clear?: boolean } }[];
   /** Why the queue waits although Claude is idle: text in Claude's prompt, a stopped turn, or a lot not done. */
-  queueHeld: 'typing' | 'stopped' | 'blocked' | null;
+  queueHeld: 'typing' | 'stopped' | 'blocked' | 'paused' | null;
+  pauseAfterLot: boolean;
   /** The user interrupted the last turn (Stop, Esc or Ctrl+C); cleared when the next one starts. */
   stoppedByUser: boolean;
   /** A lot of a split plan that ended without `LOT n DONE`; `reason` is '' when Claude said neither. */
@@ -529,6 +530,7 @@ export const api = {
   dequeue: (id: string, queuedId: string) => request(`/api/sessions/${id}/queue/${queuedId}`, 'DELETE'),
   reorderQueue: (id: string, ids: string[]) => request(`/api/sessions/${id}/queue`, 'PUT', { ids }),
   sendQueuedNow: (id: string) => request(`/api/sessions/${id}/queue/send`, 'POST'),
+  pauseAfterLot: (id: string, on: boolean) => request(`/api/sessions/${id}/pause`, 'POST', { on }),
   /** The repository's open issues, through the user's gh login. */
   issues: (id: string) => request<IssuesResult>(`/api/sessions/${id}/issues`),
   /** Closes it as not planned; GitHub can reopen it. */

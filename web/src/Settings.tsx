@@ -336,7 +336,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
       {paired && (
         <Field
           label="Sessions on Orchia Cloud"
-          description="Lists the sessions running on this computer on Orchia Cloud's Devices page, next to your other computers', with how each lot of a run ended. Nothing can be typed from there."
+          description="Lists the sessions running on this computer on Orchia Cloud's Devices page, next to your other computers', with how each lot of a run ended. From there you can ask to pause a run after the lot under way, which never stops Claude. Nothing can be typed from there."
         >
           <Options items={ON_OFF} value={settings.remoteSessions ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteSessions: v === 'on' })} />
         </Field>
@@ -401,7 +401,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             </>
           )}
           {settings.remoteSessions && (
-            <li>For each running session: its name (the title you or Claude gave it, or the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number, its cost, and when the same check keeps failing, that command cut at 160 characters ("npm test failed 3 times")</li>
+            <li>For each running session: its name (the title you or Claude gave it, or the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number, whether Pause after this lot is on, its cost, and when the same check keeps failing, that command cut at 160 characters ("npm test failed 3 times")</li>
           )}
           {settings.remoteSessions && (
             <li>When a lot of a run ends: its number, whether it said it was done or blocked and why, which checks passed (tests, types, build, lint, push), how many files changed, the short hash of its commit, how long it took, its cost and the summary of Claude's last reply. Never the lot's prompt</li>

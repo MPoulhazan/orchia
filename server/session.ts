@@ -72,7 +72,9 @@ export interface SessionInfo {
    * Why the queue waits although Claude is idle: `typing`, there is text in Claude's
    * prompt; `stopped`, the last turn was interrupted or failed. Null otherwise.
    */
-  queueHeld: 'typing' | 'stopped' | 'blocked' | null;
+  queueHeld: 'typing' | 'stopped' | 'blocked' | 'paused' | null;
+  /** "Pause after this lot" is on: the next lot waits once the lot under way ends. */
+  pauseAfterLot: boolean;
   /** The user interrupted the last turn (Stop, Esc or Ctrl+C); cleared when the next one starts. */
   stoppedByUser: boolean;
   /** A lot of a split plan that ended without `LOT n DONE`: the next lots wait for the user. */
@@ -224,6 +226,10 @@ export class Session extends EventEmitter {
   private runningLot: { n: number; total: number } | null = null;
   /** The lots of Claude's last answer, offered as "Run as a sequence" until the next turn starts. */
   private answerLots: string[] | null = null;
+  /** "Pause after this lot" was asked: when the lot under way ends, the next one waits. */
+  private pauseRequested = false;
+  /** The run waits after a lot because the user asked for a pause; any send lifts it. */
+  private paused = false;
   /** Names that offer for Orchia Cloud, which may start it by this ID only; new with each answer. */
   private answerLotsId = '';
   /** The current turn answers /lots (typed, or its expanded prompt as some hooks report it). */
@@ -515,7 +521,13 @@ export class Session extends EventEmitter {
       this.answerLots = inRun ? null : splitAnswer(payload.last_assistant_message);
       this.answerLotsId = randomUUID();
       this.answerDated = inRun ? null : splitDated(payload.last_assistant_message);
+      const endedLot = !!this.runningLot;
       this.checkLot(payload.last_assistant_message);
+      // "Pause after this lot": the lot ended, so the next one waits. A blocked lot waits anyway.
+      if (endedLot && this.pauseRequested) {
+        this.pauseRequested = false;
+        this.paused = !this.lotBlocked && !!this.queue[0]?.lot;
+      }
       this.cleanStop = true;
       this.scheduleSend();
     }
@@ -762,9 +774,28 @@ export class Session extends EventEmitter {
   }
 
   /** What Up next holds back on an idle session, as Orchia Cloud may ask to run it: its ID only. */
-  remoteNext(): { id: string; held: 'stopped' | 'blocked' } | null {
+  remoteNext(): { id: string; held: 'stopped' | 'blocked' | 'paused' } | null {
     const held = this.queueHeld();
-    return this.activity === 'idle' && (held === 'stopped' || held === 'blocked') ? { id: this.queue[0].id, held } : null;
+    return this.activity === 'idle' && (held === 'stopped' || held === 'blocked' || held === 'paused') ? { id: this.queue[0].id, held } : null;
+  }
+
+  /**
+   * "Pause after this lot", here or from Orchia Cloud: never stops Claude, only keeps the next lot
+   * waiting once the lot under way ends. Turned off while paused, the next lot goes. Returns why it refused.
+   */
+  setPauseAfterLot(on: boolean): string | null {
+    if (on) {
+      if (!this.runningLot || !this.queue.some((q) => q.lot)) return 'No lot is under way with another one after it.';
+      this.pauseRequested = true;
+    } else {
+      this.pauseRequested = false;
+      if (this.paused) {
+        this.paused = false;
+        if (this.sendNextNow()) return null;
+      }
+    }
+    this.emit('change');
+    return null;
   }
 
   /**
@@ -804,6 +835,7 @@ export class Session extends EventEmitter {
   private queueHeld(): SessionInfo['queueHeld'] {
     if (!this.queue.length || !this.canSend()) return null;
     if (this.lotBlocked) return 'blocked';
+    if (this.paused) return 'paused';
     if (!this.cleanStop) return 'stopped';
     return this.draftLength > 0 ? 'typing' : null;
   }
@@ -820,6 +852,7 @@ export class Session extends EventEmitter {
       this.sendTimer = null;
       if (!this.canSend() || !this.cleanStop) return;
       if (this.lotBlocked) return this.emit('change'); // Shows why, with Resume.
+      if (this.paused) return this.emit('change'); // "Pause after this lot", with Send now.
       if (this.draftLength > 0) return this.emit('change'); // Shows "waiting for your draft".
       const quiet = Date.now() - this.lastInputAt;
       if (quiet < TYPING_PAUSE_MS) return this.scheduleSend(TYPING_PAUSE_MS - quiet);
@@ -928,6 +961,7 @@ export class Session extends EventEmitter {
     const next = this.queue.shift();
     if (!next) return;
     this.runningLot = next.lot ?? null;
+    this.paused = false;
     if (next.lot) this.beginLot(next.lot);
     else this.lotStart = null;
     this.lotBlocked = null;
@@ -998,6 +1032,7 @@ export class Session extends EventEmitter {
       stuck: this.activity === 'working' ? this.turnChecks.stuck : null,
       queue: this.queue,
       queueHeld: this.queueHeld(),
+      pauseAfterLot: this.pauseRequested,
       stoppedByUser: this.stoppedByUser,
       lotBlocked: this.lotBlocked,
       lotRun: this.lotRun(),
