@@ -224,6 +224,8 @@ export class Session extends EventEmitter {
   private runningLot: { n: number; total: number } | null = null;
   /** The lots of Claude's last answer, offered as "Run as a sequence" until the next turn starts. */
   private answerLots: string[] | null = null;
+  /** Names that offer for Orchia Cloud, which may start it by this ID only; new with each answer. */
+  private answerLotsId = '';
   /** The current turn answers /lots (typed, or its expanded prompt as some hooks report it). */
   private lotsAsked = false;
   /** The dated steps of Claude's last answer, offered as "Schedule…" until the next turn starts or they are scheduled. */
@@ -511,6 +513,7 @@ export class Session extends EventEmitter {
       // An answer in lots is offered only outside a run of lots, so a lot's report isn't taken for a new plan.
       const inRun = !!this.runningLot || !!this.lotBlocked || this.queue.some((q) => q.lot);
       this.answerLots = inRun ? null : splitAnswer(payload.last_assistant_message);
+      this.answerLotsId = randomUUID();
       this.answerDated = inRun ? null : splitDated(payload.last_assistant_message);
       this.checkLot(payload.last_assistant_message);
       this.cleanStop = true;
@@ -762,6 +765,29 @@ export class Session extends EventEmitter {
   remoteNext(): { id: string; held: 'stopped' | 'blocked' } | null {
     const held = this.queueHeld();
     return this.activity === 'idle' && (held === 'stopped' || held === 'blocked') ? { id: this.queue[0].id, held } : null;
+  }
+
+  /**
+   * A run of lots ready on this computer and not started, as Orchia Cloud may ask to start it: a plan
+   * split into lots waiting for approval, or "Run as a sequence" on Claude's last answer. ID and count only.
+   */
+  remoteReady(): { id: string; kind: 'plan' | 'answer'; total: number } | null {
+    if (this.planOffer) return { id: this.planOffer.id, kind: 'plan', total: this.planOffer.lots.length };
+    if (this.answerLots && this.activity === 'idle') return { id: this.answerLotsId, kind: 'answer', total: this.answerLots.length };
+    return null;
+  }
+
+  /**
+   * "Start" from Orchia Cloud: runs the lots as Orchia split them, with the default options (each lot
+   * committed, no clear between), only if that offer is still the one shown. Returns why it refused.
+   */
+  startFromCloud(id: string): string | null {
+    const gone = 'This run is no longer ready to start.';
+    if (this.planOffer) return this.planOffer.id === id && this.answerPlan(this.planOffer.lots) ? null : gone;
+    if (!this.answerLots || this.answerLotsId !== id) return gone;
+    if (this.activity !== 'idle') return 'This session is busy.';
+    if (this.draftLength > 0) return "There is a draft in Claude's prompt on this computer.";
+    return this.answerPlan(this.answerLots) ? null : gone;
   }
 
   /** "Run next lot" from Orchia Cloud: only the item still first in line, on a free session. Returns why it refused. */

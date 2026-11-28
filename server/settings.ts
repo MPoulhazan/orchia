@@ -34,6 +34,8 @@ export interface Settings {
   remoteSessions: boolean;
   /** Once sessions are listed there, let Orchia Cloud run what Up next holds back, by ID. */
   remoteRunNext: boolean;
+  /** Once sessions are listed there, let Orchia Cloud start a run of lots ready on this computer, by ID. */
+  remoteStartRuns: boolean;
   /** Once paired, send token use per project, day and model, the plan limits and the token diet to Orchia Cloud. */
   remoteUsage: boolean;
   /** Once token use is sent, let Orchia Cloud turn off a project's unused connectors, and undo it. */
@@ -52,6 +54,7 @@ const DEFAULTS: Settings = {
   remoteSecurity: false,
   remoteSessions: false,
   remoteRunNext: false,
+  remoteStartRuns: false,
   remoteUsage: false,
   remoteDietActions: false,
 };
@@ -70,6 +73,7 @@ function clean(raw: any): Settings {
     remoteSecurity: raw?.remoteSecurity === true,
     remoteSessions: raw?.remoteSessions === true,
     remoteRunNext: raw?.remoteRunNext === true,
+    remoteStartRuns: raw?.remoteStartRuns === true,
     remoteUsage: raw?.remoteUsage === true,
     remoteDietActions: raw?.remoteDietActions === true,
   };
@@ -108,6 +112,7 @@ export class SettingsStore {
     if (typeof next.remoteSecurity !== 'boolean') throw new Error('remoteSecurity must be true or false');
     if (typeof next.remoteSessions !== 'boolean') throw new Error('remoteSessions must be true or false');
     if (typeof next.remoteRunNext !== 'boolean') throw new Error('remoteRunNext must be true or false');
+    if (typeof next.remoteStartRuns !== 'boolean') throw new Error('remoteStartRuns must be true or false');
     if (typeof next.remoteUsage !== 'boolean') throw new Error('remoteUsage must be true or false');
     if (typeof next.remoteDietActions !== 'boolean') throw new Error('remoteDietActions must be true or false');
     this.settings = next;

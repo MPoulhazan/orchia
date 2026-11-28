@@ -254,6 +254,7 @@ export interface Settings {
   remoteUsage: boolean;
   remoteDietActions: boolean;
   remoteRunNext: boolean;
+  remoteStartRuns: boolean;
 }
 
 /** The optional link to an Orchia Cloud account (server/cloud.ts). */

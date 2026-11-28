@@ -83,7 +83,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -225,9 +225,18 @@ function remoteSessions(): RemoteSession[] | null {
         next: settings.get().remoteRunNext ? s.remoteNext() : null,
         // The command can hold a token: only its masked form leaves.
         stuck: info.stuck ? clip(redactSecrets(info.stuck), 160) : null,
+        ready: settings.get().remoteStartRuns ? s.remoteReady() : null,
       },
     ];
   });
+}
+
+/** "Start" on the cloud's Runs page. Only IDs arrive: the plan and its lots were written on this computer. */
+function remoteStartRun(sessionId: string, readyId: string): string | null {
+  const { remoteSessions: listed, remoteStartRuns: allowed } = settings.get();
+  if (!listed || !allowed) return 'Start runs from Orchia Cloud is turned off in Orchia on this computer.';
+  const session = sessions.get(sessionId);
+  return session ? session.startFromCloud(readyId) : 'This run is no longer ready to start.';
 }
 
 /** "Run next lot" from the cloud's Devices page. Only IDs arrive: the prompt was written on this computer. */
@@ -1107,7 +1116,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/settings$/, async (req) => {
     const body = await readJson(req);
     const patch: Record<string, unknown> = {};
-    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteNeeds', 'remoteAnswers', 'remoteSecurity', 'remoteSessions', 'remoteRunNext']) if (key in body) patch[key] = body[key] ?? null;
+    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteNeeds', 'remoteAnswers', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns']) if (key in body) patch[key] = body[key] ?? null;
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));

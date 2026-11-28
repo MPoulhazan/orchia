@@ -349,6 +349,14 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           <Options items={ON_OFF} value={settings.remoteRunNext ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteRunNext: v === 'on' })} />
         </Field>
       )}
+      {paired && settings.remoteSessions && (
+        <Field
+          label="Start runs from Orchia Cloud"
+          description="When a session has lots ready and not started (a plan split into lots waiting for approval, or Run as a sequence on Claude's last answer), adds a Start button on the Runs page. Orchia Cloud only sends the run's ID, so it starts the lots exactly as Orchia split them here, each one committed, and only while they are still on offer and the session is free. Editing the lots or choosing Clear between lots stays on this computer. Permission requests still ask as usual."
+        >
+          <Options items={ON_OFF} value={settings.remoteStartRuns ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteStartRuns: v === 'on' })} />
+        </Field>
+      )}
       {paired && (
         <Field
           label="Token use on Orchia Cloud"
@@ -400,6 +408,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           )}
           {settings.remoteSessions && settings.remoteRunNext && (
             <li>For a session whose Up next is on hold: the next item's ID and why it is on hold, never its text</li>
+          )}
+          {settings.remoteSessions && settings.remoteStartRuns && (
+            <li>For a session with lots ready to start: an ID, whether they come from a plan or an answer, and how many lots, never their text</li>
           )}
           {settings.remoteUsage && (
             <>

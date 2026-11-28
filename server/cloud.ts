@@ -94,6 +94,8 @@ export interface RemoteSession {
   next: { id: string; held: 'stopped' | 'blocked' } | null;
   /** The check failing again and again in this turn ("`npm test` failed 3 times"), masked and cut. */
   stuck: string | null;
+  /** A run of lots ready and not started, while "Start runs from Orchia Cloud" is on: its ID and count, never its text. */
+  ready: { id: string; kind: 'plan' | 'answer'; total: number } | null;
 }
 
 /**
@@ -184,6 +186,8 @@ export interface CloudHooks {
   fix: (findingId: string) => string | null;
   /** Runs the item Up next holds back, by ID; returns why it was refused, or null once started. */
   runNext: (sessionId: string, itemId: string) => string | null;
+  /** Starts a run of lots ready on this computer, by ID; returns why it was refused, or null once started. */
+  startRun: (sessionId: string, readyId: string) => string | null;
   /** Applies, or undoes, a token diet change asked from the Usage page; returns why it was refused, or null once done. */
   diet: (project: string, key: string, undo: boolean) => Promise<string | null>;
 }
@@ -384,6 +388,11 @@ export class CloudLink {
         (ok ? this.hooks.diet(msg.project, msg.key, msg.undo === true) : Promise.resolve('Malformed request'))
           .catch((err: Error) => err.message)
           .then((error) => ws.send(JSON.stringify({ type: 'answered', requestId, error })));
+      }
+      if (msg.type === 'start-run' && typeof msg.requestId === 'string') {
+        const ok = typeof msg.sessionId === 'string' && typeof msg.readyId === 'string';
+        const error = ok ? this.hooks.startRun(msg.sessionId, msg.readyId) : 'Malformed request';
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
       }
       if (msg.type === 'run-next' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.itemId === 'string';
