@@ -10,6 +10,7 @@ import { DEFAULT_LOT_OPTIONS, lotNotDone, lotPrompt, splitAnswer, type LotOption
 import { splitDated, type DatedStep } from './schedule.ts';
 import { codeBlocks, summarize, type CodeBlock, type TurnSummary } from './summary.ts';
 import { TurnChecks, closingQuestion, shellFailed } from './turnCheck.ts';
+import { lotResult, readHead, type LotResult, type LotStart } from './lotResult.ts';
 import { copyInstructions, type SessionCopy } from './copies.ts';
 import { nextPlan, usageFromStatusLine, userStatusLine, type PlanItem, type Usage } from './inspector.ts';
 import { redactSecrets } from './secrets.ts';
@@ -232,6 +233,10 @@ export class Session extends EventEmitter {
   lotBlocked: LotBlocked | null = null;
   /** The last lot that said `LOT n DONE`; kept until a turn outside the run starts. */
   private lastLotDone: { n: number; total: number } | null = null;
+  /** The run of lots under way, so each lot's result says which run it belongs to. */
+  private runId: string | null = null;
+  /** Where the lot being worked on started: its result is measured from there. */
+  private lotStart: LotStart | null = null;
   /** Last keystroke from the user, and roughly how much they typed into Claude's prompt since Enter. */
   private lastInputAt = 0;
   private draftLength = 0;
@@ -483,6 +488,8 @@ export class Session extends EventEmitter {
       this.datedAsked = /^\s*(\/(orchia:)?dated\b|Restate, as dated steps)/.test(String(payload.prompt ?? ''));
       // A prompt that isn't one of the run's lots ends the "all lots done" state.
       if (!this.runningLot) this.lastLotDone = null;
+      // The user picks a blocked lot up on this computer: if it ends with LOT n DONE, that is its result.
+      if (!this.runningLot && this.lotBlocked) this.beginLot(this.lotBlocked);
       this.cleanStop = false;
       this.draftLength = 0;
     }
@@ -610,6 +617,8 @@ export class Session extends EventEmitter {
     // Ahead of what was already queued: the plan's lots finish this task before the next one starts.
     this.queue.unshift(...queuedLots(lots, options).slice(1));
     this.runningLot = { n: 1, total: lots.length };
+    this.runId = randomUUID();
+    this.beginLot(this.runningLot);
     this.lotBlocked = null;
     this.lastLotDone = null;
     this.activity = 'working';
@@ -627,6 +636,7 @@ export class Session extends EventEmitter {
     if (!this.answerLots) return false;
     this.answerLots = null;
     this.queue.unshift(...queuedLots(lots, options));
+    this.runId = randomUUID();
     this.lotBlocked = null;
     this.lastLotDone = null;
     if (!this.sendNextNow()) this.emit('change');
@@ -821,10 +831,31 @@ export class Session extends EventEmitter {
       const reason = lotNotDone(reply, lot.n);
       if (reason !== null) this.lotBlocked = { ...lot, reason };
       else this.lastLotDone = lot;
+      this.reportLot(reason, reply);
     } else if (this.lotBlocked && lotNotDone(reply, this.lotBlocked.n) === null) {
       this.lastLotDone = { n: this.lotBlocked.n, total: this.lotBlocked.total };
       this.lotBlocked = null;
+      this.reportLot(null, reply);
     }
+    this.lotStart = null;
+  }
+
+  private beginLot(lot: { n: number; total: number }) {
+    this.runId ??= randomUUID();
+    this.lotStart = { runId: this.runId, n: lot.n, total: lot.total, at: Date.now(), costUsd: this.usage?.costUsd ?? null, head: readHead(this.cwd) };
+  }
+
+  /** Emits `lot-result` once HEAD is read: the lot that just ended, measured from where it started. */
+  private reportLot(reason: string | null, reply: unknown) {
+    const start = this.lotStart;
+    if (!start) return;
+    const end = { reason, reply, checks: this.turnChecks.list(), files: this.turnFiles.size, at: Date.now(), costUsd: this.usage?.costUsd ?? null };
+    Promise.all([start.head, readHead(this.cwd)])
+      .then(([startHead, head]) => {
+        const result: LotResult = lotResult(randomUUID(), start, startHead, { ...end, head });
+        this.emit('lot-result', result);
+      })
+      .catch((err) => console.error('Could not work out a lot result:', err));
   }
 
   private lotRun(): LotRun | null {
@@ -871,6 +902,8 @@ export class Session extends EventEmitter {
     const next = this.queue.shift();
     if (!next) return;
     this.runningLot = next.lot ?? null;
+    if (next.lot) this.beginLot(next.lot);
+    else this.lotStart = null;
     this.lotBlocked = null;
     this.cleanStop = false;
     this.draftLength = 0;

@@ -14,6 +14,7 @@ import { projectAllowRules, removeAllowRule, suggestedRules } from './permission
 import { SessionStore, hasTranscript } from './sessionStore.ts';
 import { SettingsStore, isPermissionMode } from './settings.ts';
 import { CloudLink, type RemoteDietFinding, type RemoteFinding, type RemoteFix, type RemoteNeed, type RemoteSession, type RemoteUsage, type RemoteUsageRow } from './cloud.ts';
+import type { LotResult } from './lotResult.ts';
 import { AnswerCounts, type AnswerSource } from './answerCounts.ts';
 import { isEffortLevel, isModelAlias, watchModel, watchTitle } from './models.ts';
 import { firstLotPlan, splitPlan } from './planLots.ts';
@@ -602,7 +603,22 @@ onIconsChange(() => broadcast());
 function addSession(session: Session) {
   session.on('change', broadcast);
   session.on('change', restartQuietOnes);
+  session.on('lot-result', (result: LotResult) => sendLotResult(session, result));
   sessions.set(session.id, session);
+}
+
+/** A lot that just ended, for Orchia Cloud's run page, with "Sessions on Orchia Cloud" on. */
+function sendLotResult(session: Session, r: LotResult) {
+  if (!settings.get().remoteSessions) return;
+  cloud.lotResult({
+    ...r,
+    sessionId: session.id,
+    session: remoteName(session.name),
+    project: clip(projects.get(session.projectId)?.name ?? '', 80),
+    // Claude's words can quote a token it saw: only their masked form leaves.
+    reason: r.reason === null ? null : clip(redactSecrets(r.reason), 200),
+    summary: r.summary === null ? null : clip(redactSecrets(r.summary), 600),
+  });
 }
 
 /** Sessions to restart once quiet, so a connector change reaches them ("Restart by itself"). */

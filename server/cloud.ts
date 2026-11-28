@@ -9,7 +9,8 @@ import type { Triage } from './triage.ts';
 // The connection is outbound only: the cloud never reaches into this machine.
 // Always sent: this computer's name, Orchia's version and the OS. With "Needs you on your phone"
 // turned on, also what needs you (RemoteNeed below); with "Security alerts in Orchia Cloud", the
-// open security issues (RemoteFinding). Never prompts, code, terminal output or a secret's value.
+// open security issues (RemoteFinding); with "Sessions on Orchia Cloud", the running sessions and how
+// each lot of a run ended (RemoteLotResult). Never prompts, code, terminal output or a secret's value.
 // The cloud can only answer a permission request that is already waiting: never start one, never type.
 // From the Security page it may ask for a fix that only restricts Claude (RemoteFix), nothing else.
 
@@ -93,6 +94,35 @@ export interface RemoteSession {
   next: { id: string; held: 'stopped' | 'blocked' } | null;
 }
 
+/**
+ * How one lot of a run ended, sent once when it ends (not a state like the others): the cloud
+ * keeps these to show a run lot by lot. Settings lists these fields as what is sent. Never the
+ * lot's prompt: only its number, and Claude's closing summary and reason, cut and masked.
+ */
+export interface RemoteLotResult {
+  id: string;
+  runId: string;
+  sessionId: string;
+  session: string;
+  project: string;
+  n: number;
+  total: number;
+  state: 'done' | 'blocked';
+  /** After `LOT n BLOCKED:`; null when done, '' when the reply had no marker. */
+  reason: string | null;
+  checks: { kind: string; ok: boolean }[];
+  files: number;
+  /** Short hash of the commit the lot left, if it moved HEAD. */
+  commit: string | null;
+  durationMs: number | null;
+  costUsd: number | null;
+  summary: string | null;
+  at: number;
+}
+
+/** Lot results kept while offline, sent once connected; the oldest go first past this. */
+const MAX_LOT_OUTBOX = 50;
+
 /** One project's tokens on one day with one model. Settings lists these fields as what is sent. */
 export interface RemoteUsageRow {
   project: string;
@@ -169,6 +199,8 @@ export class CloudLink {
   private sentSecurity: string | null = null;
   private sentSessions: string | null = null;
   private sentUsage: string | null = null;
+  /** Lot results not sent yet: an event, unlike the rest, so one that ends offline waits here. */
+  private lotOutbox: RemoteLotResult[] = [];
 
   constructor(dir: string, private readonly hooks: CloudHooks) {
     this.file = join(dir, 'cloud.json');
@@ -224,6 +256,20 @@ export class CloudLink {
       this.sentUsage = usageJson;
       ws.send(JSON.stringify({ type: 'usage', usage }));
     }
+  }
+
+  /** Sends how a lot ended, now if connected, else once connected. Only while paired. */
+  lotResult(result: RemoteLotResult) {
+    if (!this.saved) return;
+    this.lotOutbox.push(result);
+    if (this.lotOutbox.length > MAX_LOT_OUTBOX) this.lotOutbox.splice(0, this.lotOutbox.length - MAX_LOT_OUTBOX);
+    this.flushLots();
+  }
+
+  private flushLots() {
+    const ws = this.ws;
+    if (!ws || this.status.state !== 'connected' || ws.readyState !== ws.OPEN) return;
+    for (const item of this.lotOutbox.splice(0)) ws.send(JSON.stringify({ type: 'lot-result', item }));
   }
 
   /** Asks the cloud for a code; the user approves it in the browser while Orchia polls. */
@@ -319,6 +365,7 @@ export class CloudLink {
         this.sentUsage = null;
         this.set({ state: 'connected', url: saved.url, name: saved.name });
         this.report();
+        this.flushLots();
       }
       if (msg.type === 'answer' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.permissionId === 'string' && typeof msg.allow === 'boolean';
@@ -370,6 +417,7 @@ export class CloudLink {
     this.ws = null;
     ws?.close();
     this.saved = null;
+    this.lotOutbox = [];
     rmSync(this.file, { force: true });
     this.set({ state: 'off', url: CLOUD_URL, note });
   }
