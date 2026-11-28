@@ -393,7 +393,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             </>
           )}
           {settings.remoteSessions && (
-            <li>For each running session: its name (the title you or Claude gave it, or the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number, and its cost</li>
+            <li>For each running session: its name (the title you or Claude gave it, or the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number, its cost, and when the same check keeps failing, that command cut at 160 characters ("npm test failed 3 times")</li>
           )}
           {settings.remoteSessions && (
             <li>When a lot of a run ends: its number, whether it said it was done or blocked and why, which checks passed (tests, types, build, lint, push), how many files changed, the short hash of its commit, how long it took, its cost and the summary of Claude's last reply. Never the lot's prompt</li>

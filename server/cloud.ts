@@ -92,6 +92,8 @@ export interface RemoteSession {
   costUsd: number | null;
   /** What Up next holds back, while "Run next lot from Orchia Cloud" is on: its ID, never its text. */
   next: { id: string; held: 'stopped' | 'blocked' } | null;
+  /** The check failing again and again in this turn ("`npm test` failed 3 times"), masked and cut. */
+  stuck: string | null;
 }
 
 /**

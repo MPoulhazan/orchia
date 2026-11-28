@@ -223,6 +223,8 @@ function remoteSessions(): RemoteSession[] | null {
         // In cents, so a tiny change of cost is not worth a message.
         costUsd: cost == null ? null : Math.round(cost * 100) / 100,
         next: settings.get().remoteRunNext ? s.remoteNext() : null,
+        // The command can hold a token: only its masked form leaves.
+        stuck: info.stuck ? clip(redactSecrets(info.stuck), 160) : null,
       },
     ];
   });
