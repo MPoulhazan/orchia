@@ -28,6 +28,8 @@ export interface Settings {
   /** Once paired, send what needs you (waiting sessions, permission requests, end summaries) to Orchia Cloud. */
   remoteNeeds: boolean;
   remoteAnswers: RemoteAnswers;
+  /** With what needs you sent, let Orchia Cloud answer Claude's questions by picking among the options Claude offered. */
+  remoteQuestions: boolean;
   /** Once paired, send the security alerts (CVEs, secrets that reached the model, risky settings) to Orchia Cloud. */
   remoteSecurity: boolean;
   /** Once paired, list the running sessions (name, project, state, lot, cost) on Orchia Cloud's Devices page. */
@@ -51,6 +53,7 @@ const DEFAULTS: Settings = {
   scheduledRun: false,
   remoteNeeds: false,
   remoteAnswers: 'all',
+  remoteQuestions: false,
   remoteSecurity: false,
   remoteSessions: false,
   remoteRunNext: false,
@@ -70,6 +73,7 @@ function clean(raw: any): Settings {
     scheduledRun: raw?.scheduledRun === true,
     remoteNeeds: raw?.remoteNeeds === true,
     remoteAnswers: REMOTE_ANSWERS.includes(raw?.remoteAnswers) ? raw.remoteAnswers : 'all',
+    remoteQuestions: raw?.remoteQuestions === true,
     remoteSecurity: raw?.remoteSecurity === true,
     remoteSessions: raw?.remoteSessions === true,
     remoteRunNext: raw?.remoteRunNext === true,
@@ -109,6 +113,7 @@ export class SettingsStore {
     if (typeof next.scheduledRun !== 'boolean') throw new Error('scheduledRun must be true or false');
     if (typeof next.remoteNeeds !== 'boolean') throw new Error('remoteNeeds must be true or false');
     if (!REMOTE_ANSWERS.includes(next.remoteAnswers)) throw new Error('Unknown remoteAnswers value');
+    if (typeof next.remoteQuestions !== 'boolean') throw new Error('remoteQuestions must be true or false');
     if (typeof next.remoteSecurity !== 'boolean') throw new Error('remoteSecurity must be true or false');
     if (typeof next.remoteSessions !== 'boolean') throw new Error('remoteSessions must be true or false');
     if (typeof next.remoteRunNext !== 'boolean') throw new Error('remoteRunNext must be true or false');

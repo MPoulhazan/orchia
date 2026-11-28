@@ -250,6 +250,7 @@ export interface Settings {
   remoteNeeds: boolean;
   /** What a phone may answer: everything, everything but shell commands, or Deny only. */
   remoteAnswers: 'all' | 'no-shell' | 'deny-only';
+  remoteQuestions: boolean;
   remoteSecurity: boolean;
   remoteSessions: boolean;
   remoteUsage: boolean;

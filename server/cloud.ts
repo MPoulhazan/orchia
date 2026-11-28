@@ -45,12 +45,23 @@ export interface RemoteNeed {
   sessionId: string;
   session: string;
   project: string;
-  /** `permission` can be answered from the phone; `waiting` (a question, a plan) and `done` cannot. */
+  /**
+   * `permission` can be answered from the phone; `waiting` (a question, a plan) only when it carries
+   * `question`, by picking among Claude's options; `done` cannot.
+   */
   kind: 'permission' | 'waiting' | 'done';
   detail: string | null;
   permission: { id: string; tool: string; verb: string; target: string } | null;
   /** The end-of-turn summary, for `done`. */
   summary: string | null;
+  /** Claude's question and its options, while "Answer Claude's questions" is on. Sent only when present. */
+  question?: RemoteQuestion;
+}
+
+/** A question from Claude (AskUserQuestion) the phone may answer, by picking among its options only. */
+export interface RemoteQuestion {
+  id: string;
+  items: { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[];
 }
 
 /**
@@ -192,6 +203,8 @@ export interface CloudHooks {
   startRun: (sessionId: string, readyId: string) => string | null;
   /** Turns "Pause after this lot" on or off; returns why it was refused, or null once done. */
   pause: (sessionId: string, on: boolean) => string | null;
+  /** Answers Claude's waiting question with labels it offered; returns why it was refused, or null once answered. */
+  answerQuestion: (sessionId: string, questionId: string, picked: Record<string, unknown>) => string | null;
   /** Applies, or undoes, a token diet change asked from the Usage page; returns why it was refused, or null once done. */
   diet: (project: string, key: string, undo: boolean) => Promise<string | null>;
 }
@@ -392,6 +405,11 @@ export class CloudLink {
         (ok ? this.hooks.diet(msg.project, msg.key, msg.undo === true) : Promise.resolve('Malformed request'))
           .catch((err: Error) => err.message)
           .then((error) => ws.send(JSON.stringify({ type: 'answered', requestId, error })));
+      }
+      if (msg.type === 'answer-question' && typeof msg.requestId === 'string') {
+        const ok = typeof msg.sessionId === 'string' && typeof msg.questionId === 'string' && !!msg.answers && typeof msg.answers === 'object';
+        const error = ok ? this.hooks.answerQuestion(msg.sessionId, msg.questionId, msg.answers) : 'Malformed answer';
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
       }
       if (msg.type === 'start-run' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.readyId === 'string';

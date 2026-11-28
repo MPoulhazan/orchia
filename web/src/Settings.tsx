@@ -319,6 +319,14 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
         </Field>
       )}
       {paired && settings.remoteNeeds && (
+        <Field
+          label="Answer Claude's questions"
+          description="When Claude asks a question with options to choose from, shows them on your phone so you can pick one. Only the options Claude offered can be picked, and this computer checks the answer again; anything that needs typing stays here. The question stays in the terminal meanwhile, and the first answer, here or there, applies."
+        >
+          <Options items={ON_OFF} value={settings.remoteQuestions ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteQuestions: v === 'on' })} />
+        </Field>
+      )}
+      {paired && settings.remoteNeeds && (
         <Field label="Answers so far" description="Allow and Deny on permission requests. Counted on this computer and never sent. Answers typed in the terminal aren't counted.">
           <span className="cloud-state">
             {answerCounts.phone} from your phone · {answerCounts.computer} on this computer
@@ -389,6 +397,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             <>
               <li>For each session that needs you: its name and its project's name</li>
               <li>Why it waits, and a permission request's tool and target (the command, file or URL, cut at 300 characters)</li>
+              {settings.remoteQuestions && <li>A question from Claude with options: its text, short title and each option's label and description (not sent if one is too long or holds a secret)</li>}
               <li>The summary of a finished turn you haven't looked at yet</li>
             </>
           )}

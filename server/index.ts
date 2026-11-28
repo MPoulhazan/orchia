@@ -13,8 +13,9 @@ import { PERMISSION_WAIT_S, activityFromHook, permissionAsk, permissionDecision,
 import { projectAllowRules, removeAllowRule, suggestedRules } from './permissionRules.ts';
 import { SessionStore, hasTranscript } from './sessionStore.ts';
 import { SettingsStore, isPermissionMode } from './settings.ts';
-import { CloudLink, type RemoteDietFinding, type RemoteFinding, type RemoteFix, type RemoteNeed, type RemoteSession, type RemoteUsage, type RemoteUsageRow } from './cloud.ts';
+import { CloudLink, type RemoteDietFinding, type RemoteFinding, type RemoteFix, type RemoteNeed, type RemoteQuestion, type RemoteSession, type RemoteUsage, type RemoteUsageRow } from './cloud.ts';
 import type { LotResult } from './lotResult.ts';
+import { readQuestions } from './questions.ts';
 import { AnswerCounts, type AnswerSource } from './answerCounts.ts';
 import { isEffortLevel, isModelAlias, watchModel, watchTitle } from './models.ts';
 import { firstLotPlan, splitPlan } from './planLots.ts';
@@ -83,7 +84,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, answerQuestion: remoteAnswerQuestion });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -114,9 +115,33 @@ function remoteNeeds(): RemoteNeed[] | null {
         // A command can hold a token (`curl -H "Authorization: Bearer ghp_…"`): only its masked form leaves.
         permission: ask ? { id: ask.id, tool: clip(ask.tool, 80), verb: ask.verb, target: clip(redactSecrets(ask.target), 300) } : null,
         summary: kind === 'done' ? clip(info.summary!.text, 600) : null,
+        ...(kind === 'waiting' && settings.get().remoteQuestions ? remoteQuestion(s) : {}),
       },
     ];
   });
+}
+
+/**
+ * Claude's waiting question for the phone. Labels go as they are, since the answer must name them
+ * exactly: a question whose text is too long or holds a secret stays on this computer.
+ */
+function remoteQuestion(s: Session): { question: RemoteQuestion } | {} {
+  const held = s.remoteQuestion();
+  if (!held) return {};
+  const fits = (t: string, max: number) => t.length <= max && redactSecrets(t) === t;
+  const ok = held.questions.every((q) => fits(q.question, 400) && fits(q.header, 40) && q.options.every((o) => fits(o.label, 120) && fits(o.description, 300)));
+  return ok ? { question: { id: held.id, items: held.questions } } : {};
+}
+
+/** An answer to Claude's question from the phone: only labels Claude offered, checked again here. */
+function remoteAnswerQuestion(sessionId: string, questionId: string, picked: Record<string, unknown>): string | null {
+  const { remoteNeeds: on, remoteQuestions } = settings.get();
+  if (!on || !remoteQuestions) return "Answer Claude's questions from Orchia Cloud is turned off in Orchia on this computer.";
+  const session = sessions.get(sessionId);
+  if (!session) return 'Already answered.';
+  const refused = session.answerQuestion(questionId, picked);
+  if (!refused) countAnswer('phone');
+  return refused;
 }
 
 /** Token use for Orchia Cloud's Usage page, worked out every few minutes: reading transcripts is too slow for every report. */
@@ -1132,7 +1157,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/settings$/, async (req) => {
     const body = await readJson(req);
     const patch: Record<string, unknown> = {};
-    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteNeeds', 'remoteAnswers', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns']) if (key in body) patch[key] = body[key] ?? null;
+    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteNeeds', 'remoteAnswers', 'remoteQuestions', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns']) if (key in body) patch[key] = body[key] ?? null;
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));
@@ -1546,6 +1571,7 @@ async function handleHook(req: http.IncomingMessage, res: http.ServerResponse) {
   watchSecrets(session, payload);
 
   if (payload?.hook_event_name === 'PermissionRequest' && payload.tool_name === 'ExitPlanMode') return holdPlan(session, payload, res);
+  if (payload?.hook_event_name === 'PermissionRequest' && payload.tool_name === 'AskUserQuestion') return holdQuestion(session, payload, res);
   if (payload?.hook_event_name === 'PreToolUse' && (payload.tool_name === 'Bash' || payload.tool_name === 'PowerShell')) {
     return guardShell(session, payload, res);
   }
@@ -1623,6 +1649,34 @@ function holdPlan(session: Session, payload: any, res: http.ServerResponse) {
   });
   timer = setTimeout(() => session.releasePlan(id), (PERMISSION_WAIT_S - 5) * 1000);
   res.on('close', () => session.releasePlan(id));
+}
+
+/**
+ * A question from Claude stays open while Orchia Cloud may answer it, only with "Answer Claude's
+ * questions" on: the answer picks among Claude's own options and goes back as `answers`. Answering in
+ * the terminal instead closes the request, and Orchia lets go. Free text is never sent from here.
+ */
+function holdQuestion(session: Session, payload: any, res: http.ServerResponse) {
+  const { remoteNeeds, remoteQuestions } = settings.get();
+  const questions = readQuestions(payload.tool_input);
+  if (!remoteNeeds || !remoteQuestions || !questions || session.status !== 'running' || cloud.get().state !== 'connected') {
+    return res.writeHead(204).end();
+  }
+  let timer: NodeJS.Timeout;
+  const id = session.holdQuestion(questions, (answers) => {
+    clearTimeout(timer);
+    if (res.writableEnded || res.destroyed) return;
+    if (!answers) return res.writeHead(204).end();
+    sendJson(res, 200, {
+      hookSpecificOutput: {
+        hookEventName: 'PermissionRequest',
+        // updatedInput replaces the whole input: the questions go back with the answers.
+        decision: { behavior: 'allow', updatedInput: { ...payload.tool_input, answers } },
+      },
+    });
+  });
+  timer = setTimeout(() => session.releaseQuestion(id), (PERMISSION_WAIT_S - 5) * 1000);
+  res.on('close', () => session.releaseQuestion(id));
 }
 
 /** Called by statusline.mjs each time Claude Code refreshes its status line. */

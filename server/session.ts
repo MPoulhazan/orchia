@@ -11,6 +11,7 @@ import { splitDated, type DatedStep } from './schedule.ts';
 import { codeBlocks, summarize, type CodeBlock, type TurnSummary } from './summary.ts';
 import { TurnChecks, closingQuestion, shellFailed } from './turnCheck.ts';
 import { lotResult, readHead, type LotResult, type LotStart } from './lotResult.ts';
+import { answersFor, type Question } from './questions.ts';
 import { copyInstructions, type SessionCopy } from './copies.ts';
 import { nextPlan, usageFromStatusLine, userStatusLine, type PlanItem, type Usage } from './inspector.ts';
 import { redactSecrets } from './secrets.ts';
@@ -264,6 +265,8 @@ export class Session extends EventEmitter {
   private held: HeldPermission[] = [];
   /** A plan waiting for review that splits into lots; answering it approves lot 1 only. */
   private planOffer: { id: string; lots: string[]; reply: PlanReply } | null = null;
+  /** A question from Claude waiting in the terminal, held so Orchia Cloud may answer it with Claude's own options. */
+  private questionOffer: { id: string; questions: Question[]; reply: QuestionReply } | null = null;
   /** Orchia typed /clear before the next lot, and waits for the new conversation (SessionStart). */
   private clearing: NodeJS.Timeout | null = null;
   private readonly hookSettings: string | null;
@@ -562,6 +565,8 @@ export class Session extends EventEmitter {
     // The user answered Claude Code's own prompt: the call ran, or the turn moved on.
     if (event === 'PostToolUse' || event === 'PostToolUseFailure') this.releasePermissions((p) => p.key === permissionKey(payload));
     if (event === 'PostToolUse' && payload.tool_name === 'ExitPlanMode') this.releasePlan();
+    // Answered in the terminal: the held request is over.
+    if ((event === 'PostToolUse' || event === 'PostToolUseFailure') && payload.tool_name === 'AskUserQuestion') this.releaseQuestion();
     if (event === 'UserPromptSubmit' || event === 'Stop' || event === 'StopFailure') this.releasePermissions();
     const plan = nextPlan(this.plan, payload);
     if (plan) this.plan = plan;
@@ -597,7 +602,10 @@ export class Session extends EventEmitter {
 
   /** Lets the matching held requests go without a decision (all by default). */
   releasePermissions(which?: (p: HeldPermission) => boolean) {
-    if (!which) this.releasePlan();
+    if (!which) {
+      this.releasePlan();
+      this.releaseQuestion();
+    }
     const gone = this.held.filter(which ?? (() => true));
     if (!gone.length) return;
     this.held = this.held.filter((p) => !gone.includes(p));
@@ -612,6 +620,44 @@ export class Session extends EventEmitter {
     this.planOffer = { id, lots, reply };
     this.emit('change');
     return id;
+  }
+
+  /**
+   * Keeps an AskUserQuestion PermissionRequest open, so Orchia Cloud may answer it by picking among
+   * Claude's options. Claude Code shows its own prompt meanwhile; whichever answer comes first applies.
+   */
+  holdQuestion(questions: Question[], reply: QuestionReply): string {
+    this.releaseQuestion();
+    const id = randomUUID();
+    this.questionOffer = { id, questions, reply };
+    this.emit('change');
+    return id;
+  }
+
+  /** Lets Claude Code's own question prompt decide; with an id, only if that question is still the one waiting. */
+  releaseQuestion(id?: string) {
+    const offer = this.questionOffer;
+    if (!offer || (id && offer.id !== id)) return;
+    this.questionOffer = null;
+    offer.reply(null);
+    this.emit('change');
+  }
+
+  /** The question waiting for an answer, as Orchia Cloud may show it: its ID, the questions and Claude's options. */
+  remoteQuestion(): { id: string; questions: Question[] } | null {
+    return this.questionOffer && { id: this.questionOffer.id, questions: this.questionOffer.questions };
+  }
+
+  /** Answers the waiting question with labels Claude offered, by its ID. Returns why it refused. */
+  answerQuestion(id: string, picked: Record<string, unknown>): string | null {
+    const offer = this.questionOffer;
+    if (!offer || offer.id !== id) return 'Already answered.';
+    const r = answersFor(offer.questions, picked);
+    if ('error' in r) return r.error;
+    this.questionOffer = null;
+    offer.reply(r.answers);
+    this.emit('change');
+    return null;
   }
 
   /** Lets Claude Code's own plan prompt decide; with an id, only if that offer is still the one shown. */
@@ -1079,6 +1125,8 @@ const CLEAR_WAIT_MS = 4000;
 
 /** Answers a plan held for "Split into Up next": the lots chosen, or null to let Claude Code's prompt decide. */
 type PlanReply = (lots: string[] | null, options?: LotOptions) => void;
+/** Claude Code's `answers` (question text → label), or null to let its own prompt decide. */
+type QuestionReply = (answers: Record<string, string> | null) => void;
 
 /** The lots of a run as Up next prompts; a lot after the first starts a fresh conversation in clear mode. */
 function queuedLots(lots: string[], options: LotOptions): QueuedPrompt[] {
