@@ -25,6 +25,8 @@ export interface Settings {
   restartAfterConnectorChange: boolean;
   /** A scheduled prompt marked "Run on its own" goes to Up next by itself when due (off: Orchia only reminds). */
   scheduledRun: boolean;
+  /** Start sessions with Claude Code's Remote Control, so they can be continued from the Claude app or claude.ai/code. */
+  remoteControl: boolean;
   /** Once paired, send what needs you (waiting sessions, permission requests, end summaries) to Orchia Cloud. */
   remoteNeeds: boolean;
   remoteAnswers: RemoteAnswers;
@@ -51,6 +53,7 @@ const DEFAULTS: Settings = {
   compactBetweenTasks: true,
   restartAfterConnectorChange: true,
   scheduledRun: false,
+  remoteControl: false,
   remoteNeeds: false,
   remoteAnswers: 'all',
   remoteQuestions: false,
@@ -71,6 +74,7 @@ function clean(raw: any): Settings {
     compactBetweenTasks: raw?.compactBetweenTasks !== false,
     restartAfterConnectorChange: raw?.restartAfterConnectorChange !== false,
     scheduledRun: raw?.scheduledRun === true,
+    remoteControl: raw?.remoteControl === true,
     remoteNeeds: raw?.remoteNeeds === true,
     remoteAnswers: REMOTE_ANSWERS.includes(raw?.remoteAnswers) ? raw.remoteAnswers : 'all',
     remoteQuestions: raw?.remoteQuestions === true,
@@ -111,6 +115,7 @@ export class SettingsStore {
     if (typeof next.compactBetweenTasks !== 'boolean') throw new Error('compactBetweenTasks must be true or false');
     if (typeof next.restartAfterConnectorChange !== 'boolean') throw new Error('restartAfterConnectorChange must be true or false');
     if (typeof next.scheduledRun !== 'boolean') throw new Error('scheduledRun must be true or false');
+    if (typeof next.remoteControl !== 'boolean') throw new Error('remoteControl must be true or false');
     if (typeof next.remoteNeeds !== 'boolean') throw new Error('remoteNeeds must be true or false');
     if (!REMOTE_ANSWERS.includes(next.remoteAnswers)) throw new Error('Unknown remoteAnswers value');
     if (typeof next.remoteQuestions !== 'boolean') throw new Error('remoteQuestions must be true or false');

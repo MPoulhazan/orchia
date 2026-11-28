@@ -180,6 +180,8 @@ interface SessionOptions extends Partial<LaunchChoices> {
 export class Session extends EventEmitter {
   /** The context share above which to compact before the next queued prompt; null: never. Set by the server from the settings. */
   static compactAt: () => number | null = () => null;
+  /** Read at each launch: start claude with Remote Control, so the session can be continued from the Claude app. */
+  static remoteControl: () => boolean = () => false;
 
   readonly id: string;
   readonly projectId: string;
@@ -338,6 +340,8 @@ export class Session extends EventEmitter {
       // Orchia's own commands (/lots) and MCP server (start a session in another project), for this session only.
       '--plugin-dir',
       PLUGIN_DIR,
+      // No name: an automatic session name can be the start of the first prompt. Claude Code names it after the computer.
+      ...(Session.remoteControl() ? ['--remote-control'] : []),
     ]);
     const proc = pty.spawn(file, args, {
       name: 'xterm-256color',

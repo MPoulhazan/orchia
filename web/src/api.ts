@@ -247,6 +247,8 @@ export interface Settings {
   /** Scheduled prompts marked to run go to Up next by themselves when due. */
   scheduledRun: boolean;
   /** Once paired with Orchia Cloud, send what needs you there (server/cloud.ts, RemoteNeed). */
+  /** Start sessions with Claude Code's Remote Control. */
+  remoteControl: boolean;
   remoteNeeds: boolean;
   /** What a phone may answer: everything, everything but shell commands, or Deny only. */
   remoteAnswers: 'all' | 'no-shell' | 'deny-only';

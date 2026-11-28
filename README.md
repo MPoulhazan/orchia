@@ -458,6 +458,13 @@ Orchia starts processes on your machine, so it is built to be reachable only by 
   `.claude/settings.local.json`. Orchia looks the issue up again before applying it;
   anything else is fixed on this computer. Turning the switch off removes this
   computer's issues from the cloud.
+- "Remote Control", under Claude app in Settings and off by default, starts each session
+  with Claude Code's own `--remote-control`, so you can read it, type in it and answer its
+  requests from the Claude app or claude.ai/code. That traffic goes between Claude Code
+  and Anthropic, which already runs the model, never through Orchia Cloud, and Anthropic
+  keeps the transcript under its own policy. Orchia passes no session name, since one can
+  be the start of the first prompt. To require Face ID, Touch ID or a passkey from the
+  phone, turn on "Require trusted devices" in the Claude app.
 - A connector token you paste is written to Claude Code's own config
   (`~/.claude.json`), where `claude mcp add` would put it.
 

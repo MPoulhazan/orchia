@@ -83,6 +83,7 @@ const answerCounts = new AnswerCounts();
 const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.json'));
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
+Session.remoteControl = () => settings.get().remoteControl;
 startPasteCleanup();
 const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, answer: remoteAnswer, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, answerQuestion: remoteAnswerQuestion });
 
@@ -1157,7 +1158,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/settings$/, async (req) => {
     const body = await readJson(req);
     const patch: Record<string, unknown> = {};
-    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteNeeds', 'remoteAnswers', 'remoteQuestions', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns']) if (key in body) patch[key] = body[key] ?? null;
+    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteControl', 'remoteNeeds', 'remoteAnswers', 'remoteQuestions', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns', 'remoteUsage', 'remoteDietActions']) if (key in body) patch[key] = body[key] ?? null;
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));

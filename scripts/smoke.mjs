@@ -20,11 +20,14 @@ const fake = `${dir}/fakeclaude.cjs`;
 const result = `${dir}/fake-result.json`;
 const transcript = `${dir}/transcript.jsonl`;
 const typedFile = `${dir}/typed.txt`;
+const argsFile = `${dir}/args.txt`;
 mkdirSync(project);
 
 writeFileSync(fake, `
 const { execSync } = require('node:child_process');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync, appendFileSync } = require('node:fs');
+// One line per launch, for the Remote Control check.
+appendFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');
 const settings = JSON.parse(readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8'));
 const out = {};
 const hook = (payload) => fetch(settings.hooks.Stop[0].hooks[0].url, {
@@ -398,6 +401,18 @@ try {
     return !state.configNeeded.some((c) => c.risk.id === 'env-not-ignored');
   }, 15000);
   step('scans the repo: a .env git would commit, fixed with Add to .gitignore');
+
+  // Remote Control: off by default, then passed to claude for sessions launched after turning it on.
+  const launches = () => readFileSync(argsFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  if (launches().some((args) => args.includes('--remote-control'))) throw new Error('A session started with Remote Control while it was off');
+  const saved = await api('PATCH', '/api/settings', { remoteControl: true });
+  if (saved.remoteControl !== true) throw new Error('Remote Control was not saved');
+  const before = launches().length;
+  await api('POST', '/api/sessions', { projectId, cols: 100, rows: 30 });
+  const launched = await until('the Remote Control launch', async () => launches()[before] ?? null);
+  if (launched.at(-1) !== '--remote-control') throw new Error(`Remote Control was not passed: ${JSON.stringify(launched)}`);
+  await api('PATCH', '/api/settings', { remoteControl: false });
+  step('starts sessions with Remote Control once turned on, and not before');
 
   console.log('\nSmoke test passed');
 } catch (err) {
