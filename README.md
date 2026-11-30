@@ -23,10 +23,10 @@ they are, and nothing leaves your machine.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <a href="docs/demo/orchia-demo.mp4">
-  <img alt="Demo: four Claude Code sessions in one grid; allow a command from the grid, split a plan into lots queued in Up next, give a session its own copy of the repo and merge it" src="docs/demo/orchia-demo.gif">
+  <img alt="Demo: Claude proposes a 4-lot plan, Orchia splits it into Up next, runs the lots one after another with a commit and a /compact in between, asks for one permission, then turns three GitHub issues into Fixes #N commits" src="docs/demo/orchia-demo.gif">
 </a>
 
-<sub>25 seconds. Click for the video with sound.</sub>
+<sub>25 seconds. Click for the video with sound. Projects and commits in the demo are made up.</sub>
 
 ## Why Orchia
 
