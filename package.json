@@ -1,7 +1,7 @@
 {
   "name": "orchia",
   "version": "0.2.0",
-  "description": "One local dashboard for all your Claude Code sessions, organized by project",
+  "description": "Hand Claude Code a long plan and walk away: runs it lot by lot, turns GitHub issues into commits, one inbox for every permission request",
   "license": "MIT",
   "author": "The Orchia authors",
   "repository": {

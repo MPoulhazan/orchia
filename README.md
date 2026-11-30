@@ -1,10 +1,14 @@
 # Orchia
 
-**Run five Claude Code sessions at once without babysitting five terminals.**
+**Hand Claude Code a long plan and walk away.**
 
-Orchia is a local dashboard for all your Claude Code sessions, organized by project. See at
-a glance which ones are working, which ones need you and which ones are done, and allow or
-deny their permission requests straight from the grid.
+Orchia feeds a plan to Claude Code one lot at a time: it sends lot 1, waits for Claude to
+commit and say `LOT 1 DONE`, compacts the conversation when it fills up, then sends lot 2.
+If a lot fails or Claude asks something, the rest waits for you. Your GitHub issues go
+through the same queue, each one ending in a commit with `Fixes #N`.
+
+Meanwhile, every permission request from every session lands in one inbox with **Allow**
+and **Deny**, on your computer or your phone.
 
 ```sh
 npx orchia
@@ -26,18 +30,28 @@ they are, and nothing leaves your machine.
 
 ## Why Orchia
 
-- **One inbox for every session.** Sessions waiting on a permission, a question or a plan
-  come first, with **Allow** and **Deny** right there. No more tabbing through terminals to
-  find the one that has been stuck for ten minutes.
 - **Plans in lots.** When Claude proposes a multi-step plan, split it: lot 1 starts now, the
   rest waits in **Up next** and is sent one at a time as Claude finishes, with a `/compact`
-  in between when the context fills up.
-- **GitHub issues to commits.** Pick open issues: each becomes a queued task that ends in a
-  commit with `Fixes #N`.
+  in between when the context fills up. A lot that fails holds the rest, so you don't come
+  back to five lots piled on a broken one.
+- **GitHub issues to commits.** Pick open issues, or label one `orchia:go` from any device:
+  each becomes a queued task that ends in a commit with `Fixes #N`.
+- **One inbox for every session.** Sessions waiting on a permission, a question or a plan
+  come first, with **Allow** and **Deny** right there, without opening the session.
+- **From your phone, if you want.** Optional and off by default: answer requests or start
+  the next lot from Orchia Cloud, or open a session in the Claude app with Remote Control.
 - **Its own copy of the repo.** Let a session work in an isolated copy, then review and
   merge it.
 - **Security alerts.** Your connectors, skills and plugins are checked against known CVEs.
 - **Local and private.** Listens on `127.0.0.1` only. No telemetry, no account.
+- **Built on Windows.** Developed and used daily on Windows 11, no tmux or WSL needed.
+
+### Next to Claude Code's agent view
+
+`claude agents` shows your sessions side by side, and you can reply to them from one screen.
+Orchia works on the other axis, time: it runs a plan or a list of issues **one after the
+other** without you, and answers permission requests from the inbox. Both run the same
+`claude` CLI, so you can use them together.
 
 ## A look around
 
