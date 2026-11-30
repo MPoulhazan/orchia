@@ -109,6 +109,8 @@ export interface RemoteSession {
   stuck: string | null;
   /** A run of lots ready and not started, while "Start runs from Orchia Cloud" is on: its ID and count, never its text. */
   ready: { id: string; kind: 'plan' | 'answer'; total: number } | null;
+  /** Remote Control is on: the session's claude.ai link, so the phone can open it in the Claude app. Only the link, which needs the owner's sign-in. */
+  remoteUrl: string | null;
 }
 
 /**

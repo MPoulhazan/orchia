@@ -354,7 +354,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
       {paired && (
         <Field
           label="Sessions on Orchia Cloud"
-          description="Lists the sessions running on this computer on Orchia Cloud's Devices page, next to your other computers', with how each lot of a run ended. From there you can ask to pause a run after the lot under way, which never stops Claude. Nothing can be typed from there."
+          description="Lists the sessions running on this computer on Orchia Cloud's Devices page, next to your other computers', with how each lot of a run ended. From there you can ask to pause a run after the lot under way, which never stops Claude. Nothing can be typed from there. With Remote Control on, the session's claude.ai link goes too, so the phone can open it in the Claude app; the link only works once signed in to your Claude account."
         >
           <Options items={ON_OFF} value={settings.remoteSessions ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteSessions: v === 'on' })} />
         </Field>

@@ -69,6 +69,14 @@ export function PhoneChip({ session }: { session: SessionInfo }) {
                 ? 'Switching relaunches this session and keeps the conversation.'
                 : 'Applies the next time this session starts.'}
           </p>
+          {on && session.remoteUrl && (
+            <p className="model-note">
+              <a href={session.remoteUrl} target="_blank" rel="noopener noreferrer">
+                Open on claude.ai
+              </a>{' '}
+              · or find it in the Claude app, Code tab.
+            </p>
+          )}
           {error && <p className="model-error">{error}</p>}
           <div className="model-actions">
             <button className="btn btn-ghost" onClick={() => setOpen(false)}>

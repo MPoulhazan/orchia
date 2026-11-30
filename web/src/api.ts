@@ -106,6 +106,8 @@ export interface SessionInfo {
   copy: SessionCopy | null;
   /** Launched with Claude Code's Remote Control, so it can be continued from the Claude app. */
   remoteControl: boolean;
+  /** Its claude.ai link once Remote Control is connected; null otherwise. */
+  remoteUrl: string | null;
   /** Set when another session's Claude started this one (Orchia's start_session tool); `name` as it was then. */
   startedBy: { sessionId: string; projectId: string; name: string } | null;
 }

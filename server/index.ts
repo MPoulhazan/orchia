@@ -252,6 +252,7 @@ function remoteSessions(): RemoteSession[] | null {
         stuck: info.stuck ? clip(redactSecrets(info.stuck), 160) : null,
         ready: settings.get().remoteStartRuns ? s.remoteReady() : null,
         pauseAfterLot: info.pauseAfterLot,
+        remoteUrl: info.remoteUrl,
       },
     ];
   });

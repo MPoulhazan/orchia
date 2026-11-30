@@ -15,6 +15,7 @@ import { answersFor, type Question } from './questions.ts';
 import { copyInstructions, type SessionCopy } from './copies.ts';
 import { nextPlan, usageFromStatusLine, userStatusLine, type PlanItem, type Usage } from './inspector.ts';
 import { redactSecrets } from './secrets.ts';
+import { remoteControlUrl } from './remoteControlUrl.ts';
 
 // These packages ship CommonJS entry points; load them through require.
 const require = createRequire(import.meta.url);
@@ -88,6 +89,8 @@ export interface SessionInfo {
   startedBy: StartedBy | null;
   /** Launched with Claude Code's Remote Control, so it can be continued from the Claude app. */
   remoteControl: boolean;
+  /** Its claude.ai link once Remote Control is connected, read from the transcript; null otherwise. */
+  remoteUrl: string | null;
 }
 
 /** The session whose Claude started this one, as it was named then. */
@@ -209,6 +212,8 @@ export class Session extends EventEmitter {
   permissionMode: PermissionMode | null;
   /** Launch claude with Remote Control. Set at creation from the settings, then with the session's phone button. */
   remoteControl: boolean;
+  /** When claude was last launched: a Remote Control link written before belongs to an earlier launch. */
+  private launchedAt = 0;
   /** The mode Claude Code reports in its hooks (after Shift+Tab too); null until the first hook of this run. */
   liveMode: string | null = null;
   /** Inspector data for the current conversation. */
@@ -329,6 +334,14 @@ export class Session extends EventEmitter {
 
   private spawn(resume: boolean) {
     this.status = 'running';
+    this.launchedAt = Date.now();
+    // Remote Control writes its link a few seconds in, with no hook to say so: look again then.
+    if (this.remoteControl) {
+      const launch = this.launchedAt;
+      for (const ms of [5_000, 15_000, 45_000]) {
+        setTimeout(() => launch === this.launchedAt && this.status === 'running' && this.emit('change'), ms).unref();
+      }
+    }
     this.exitCode = null;
     this.endedAt = null;
     this.activity = 'starting';
@@ -1103,6 +1116,7 @@ export class Session extends EventEmitter {
       copy: this.copy,
       startedBy: this.startedBy,
       remoteControl: this.remoteControl,
+      remoteUrl: this.remoteControl && this.status === 'running' ? remoteControlUrl(this.claudeSessionId, this.launchedAt) : null,
     };
   }
 
