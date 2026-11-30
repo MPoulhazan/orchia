@@ -229,9 +229,16 @@ function remoteSessions(): RemoteSession[] | null {
         ready: settings.get().remoteStartRuns ? s.remoteReady() : null,
         pauseAfterLot: info.pauseAfterLot,
         remoteUrl: info.remoteUrl,
+        pulse: remotePulse(s),
       },
     ];
   });
+}
+
+/** The live card's fields; the step's target is masked and cut, as a permission request's is. */
+function remotePulse(s: Session): RemoteSession['pulse'] {
+  const { step, ...rest } = s.pulse();
+  return { ...rest, step: step ? clip(`${step.verb} ${redactSecrets(step.target)}`.trim(), 160) : null };
 }
 
 /**

@@ -396,6 +396,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             <li>For each running session: its name (the title you or Claude gave it, or the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number, whether Pause after this lot is on, its cost, and when the same check keeps failing, that command cut at 160 characters ("npm test failed 3 times")</li>
           )}
           {settings.remoteSessions && (
+            <li>For its live card: the step under way, as in a permission request (the command, file or URL, masked and cut at 160 characters: "Run npm test", "Edit src/app.ts"), how many steps of Claude's plan are done out of how many (never their text), how full the context is, the lines added and removed, and when the turn started</li>
+          )}
+          {settings.remoteSessions && (
             <li>When a lot of a run ends: its number, whether it said it was done or blocked and why, which checks passed (tests, types, build, lint, push), how many files changed, the short hash of its commit, how long it took, its cost and the summary of Claude's last reply. Never the lot's prompt</li>
           )}
           {settings.remoteSessions && settings.remoteRunNext && (

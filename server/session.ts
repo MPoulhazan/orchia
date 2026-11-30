@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import type { IPty } from '@lydell/node-pty';
-import type { Activity, ActivityUpdate, PermissionAsk } from './hooks.ts';
+import { permissionAsk, type Activity, type ActivityUpdate, type PermissionAsk } from './hooks.ts';
 import type { PermissionMode } from './settings.ts';
 import { describeRule, type PermissionRule, type RuleView } from './permissionRules.ts';
 import { DEFAULT_LOT_OPTIONS, lotNotDone, lotPrompt, splitAnswer, type LotOptions } from './planLots.ts';
@@ -229,6 +229,12 @@ export class Session extends EventEmitter {
   private turnFiles = new Set<string>();
   /** Tests, types, build… run since the turn started. */
   private turnChecks = new TurnChecks();
+  /** The tool call under way or just done ("Run npm test", "Edit src/a.ts"), for Orchia Cloud's live card. */
+  private lastStep: { verb: string; target: string } | null = null;
+  /** When the turn under way started; null between turns. */
+  private turnStartedAt: number | null = null;
+  /** A step change waits for this timer: one call after another would otherwise send each one. */
+  private stepTimer: ReturnType<typeof setTimeout> | null = null;
   queue: QueuedPrompt[];
   /** The last turn ended normally (Stop), so the next queued prompt may go. */
   private cleanStop = false;
@@ -515,6 +521,8 @@ export class Session extends EventEmitter {
       this.emit("change");
     }
     if (event === 'UserPromptSubmit') {
+      this.turnStartedAt = Date.now();
+      this.lastStep = null;
       this.turns++;
       const name = this.autoName && this.turns === 1 ? nameFromPrompt(payload.prompt) : null;
       if (name) this.name = name;
@@ -597,6 +605,48 @@ export class Session extends EventEmitter {
     if (event === 'UserPromptSubmit' || event === 'Stop' || event === 'StopFailure') this.releasePermissions();
     const plan = nextPlan(this.plan, payload);
     if (plan) this.plan = plan;
+    this.trackStep(event, payload);
+  }
+
+  /**
+   * The step for the live card: a shell command as it starts (the long ones), any other tool once
+   * done. Cleared at the end of the turn. Sent at most every few seconds, not on each call.
+   */
+  private trackStep(event: unknown, payload: any) {
+    if (event === 'Stop' || event === 'StopFailure') {
+      this.turnStartedAt = null;
+      this.lastStep = null;
+      return;
+    }
+    if (event !== 'PreToolUse' && event !== 'PostToolUse' && event !== 'PostToolUseFailure') return;
+    const ask = permissionAsk(payload, this.cwd);
+    if (!ask) return;
+    this.lastStep = { verb: ask.verb, target: ask.target };
+    this.stepTimer ??= setTimeout(() => {
+      this.stepTimer = null;
+      this.emit('change');
+    }, STEP_EVERY_MS);
+    this.stepTimer.unref?.();
+  }
+
+  /** What Orchia Cloud's live card shows besides the state: no prompt, no output, the step as Claude Code reports it. */
+  pulse(): {
+    step: { verb: string; target: string } | null;
+    steps: { done: number; total: number } | null;
+    contextPct: number | null;
+    linesAdded: number | null;
+    linesRemoved: number | null;
+    turnStartedAt: number | null;
+  } {
+    const u = this.usage;
+    return {
+      step: this.activity === 'working' ? this.lastStep : null,
+      steps: this.plan.length ? { done: this.plan.filter((p) => p.status === 'completed').length, total: this.plan.length } : null,
+      contextPct: u?.contextUsed != null && u.contextSize ? Math.min(100, Math.round((u.contextUsed / u.contextSize) * 100)) : null,
+      linesAdded: u?.linesAdded ?? null,
+      linesRemoved: u?.linesRemoved ?? null,
+      turnStartedAt: this.activity === 'idle' ? null : this.turnStartedAt,
+    };
   }
 
   /** Keeps a PermissionRequest hook open until the user answers it here or in the terminal. */
@@ -1102,6 +1152,9 @@ export class Session extends EventEmitter {
     };
   }
 }
+
+/** How often a new step may reach the cloud. */
+const STEP_EVERY_MS = 3_000;
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);

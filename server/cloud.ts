@@ -102,6 +102,19 @@ export interface RemoteSession {
   ready: { id: string; kind: 'plan' | 'answer'; total: number } | null;
   /** Remote Control is on: the session's claude.ai link, so the phone can open it in the Claude app. Only the link, which needs the owner's sign-in. */
   remoteUrl: string | null;
+  /**
+   * The live card (2026-11-30): the step under way ("Run npm test", masked and cut like a permission
+   * target), the counts of Claude's plan (never its text), the context filled, the lines changed and when
+   * the turn started.
+   */
+  pulse: {
+    step: string | null;
+    steps: { done: number; total: number } | null;
+    contextPct: number | null;
+    linesAdded: number | null;
+    linesRemoved: number | null;
+    turnStartedAt: number | null;
+  };
 }
 
 /**
