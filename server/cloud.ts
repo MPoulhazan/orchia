@@ -114,6 +114,12 @@ export interface RemoteSession {
     linesAdded: number | null;
     linesRemoved: number | null;
     turnStartedAt: number | null;
+    /**
+     * The turn's steps in short, only with "Turn activity on Orchia Cloud" on (live card lot 4): counts
+     * for files read, searched and edited (never a path), the server of a connector, and the text of a
+     * shell command, masked and cut. At most the last 12 steps; `dropped` counts the ones before.
+     */
+    trail?: { entries: { kind: string; count: number; label: string | null; ok: boolean | null }[]; dropped: number } | null;
   };
 }
 

@@ -237,8 +237,11 @@ function remoteSessions(): RemoteSession[] | null {
 
 /** The live card's fields; the step's target is masked and cut, as a permission request's is. */
 function remotePulse(s: Session): RemoteSession['pulse'] {
-  const { step, ...rest } = s.pulse();
-  return { ...rest, step: step ? clip(`${step.verb} ${redactSecrets(step.target)}`.trim(), 160) : null };
+  const { step, trail, ...rest } = s.pulse();
+  const shared = settings.get().remoteTrail && trail
+    ? { trail: { dropped: trail.dropped, entries: trail.entries.map((e) => ({ ...e, label: e.label ? clip(redactSecrets(e.label), 80) : null })) } }
+    : {};
+  return { ...rest, ...shared, step: step ? clip(`${step.verb} ${redactSecrets(step.target)}`.trim(), 160) : null };
 }
 
 /**
@@ -1127,7 +1130,7 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/settings$/, async (req) => {
     const body = await readJson(req);
     const patch: Record<string, unknown> = {};
-    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteControl', 'remoteNeeds', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns', 'remoteUsage', 'remoteDietActions']) if (key in body) patch[key] = body[key] ?? null;
+    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteControl', 'remoteNeeds', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns', 'remoteUsage', 'remoteDietActions', 'remoteTrail']) if (key in body) patch[key] = body[key] ?? null;
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));

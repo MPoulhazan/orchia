@@ -15,6 +15,7 @@ import { copyInstructions, type SessionCopy } from './copies.ts';
 import { nextPlan, usageFromStatusLine, userStatusLine, type PlanItem, type Usage } from './inspector.ts';
 import { redactSecrets } from './secrets.ts';
 import { remoteControlUrl } from './remoteControlUrl.ts';
+import { addStep, emptyTrail, trailStep, type Trail } from './turnTrail.ts';
 
 // These packages ship CommonJS entry points; load them through require.
 const require = createRequire(import.meta.url);
@@ -233,6 +234,8 @@ export class Session extends EventEmitter {
   private lastStep: { verb: string; target: string } | null = null;
   /** When the turn under way started; null between turns. */
   private turnStartedAt: number | null = null;
+  /** The turn's steps in short ("Read 6 → Edit 3 → npm test ✗"), for Orchia Cloud with its switch on. */
+  private trail: Trail = emptyTrail();
   /** A step change waits for this timer: one call after another would otherwise send each one. */
   private stepTimer: ReturnType<typeof setTimeout> | null = null;
   queue: QueuedPrompt[];
@@ -523,6 +526,7 @@ export class Session extends EventEmitter {
     if (event === 'UserPromptSubmit') {
       this.turnStartedAt = Date.now();
       this.lastStep = null;
+      this.trail = emptyTrail();
       this.turns++;
       const name = this.autoName && this.turns === 1 ? nameFromPrompt(payload.prompt) : null;
       if (name) this.name = name;
@@ -619,6 +623,10 @@ export class Session extends EventEmitter {
       return;
     }
     if (event !== 'PreToolUse' && event !== 'PostToolUse' && event !== 'PostToolUseFailure') return;
+    if (event !== 'PreToolUse') {
+      const step = trailStep(payload?.tool_name, payload?.tool_input, event === 'PostToolUseFailure');
+      if (step) this.trail = addStep(this.trail, step);
+    }
     const ask = permissionAsk(payload, this.cwd);
     if (!ask) return;
     this.lastStep = { verb: ask.verb, target: ask.target };
@@ -637,6 +645,7 @@ export class Session extends EventEmitter {
     linesAdded: number | null;
     linesRemoved: number | null;
     turnStartedAt: number | null;
+    trail: Trail | null;
   } {
     const u = this.usage;
     return {
@@ -646,6 +655,8 @@ export class Session extends EventEmitter {
       linesAdded: u?.linesAdded ?? null,
       linesRemoved: u?.linesRemoved ?? null,
       turnStartedAt: this.activity === 'idle' ? null : this.turnStartedAt,
+      // Kept once the turn ends: it is what the turn did.
+      trail: this.trail.entries.length ? this.trail : null,
     };
   }
 

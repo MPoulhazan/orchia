@@ -19,7 +19,7 @@ export interface HubState {
   scheduled: ScheduledItem[];
 }
 
-const NO_SETTINGS: Settings = { model: null, effort: null, permissionMode: null, compactBetweenTasks: true, restartAfterConnectorChange: true, scheduledRun: false, remoteControl: false, remoteNeeds: false, remoteSecurity: false, remoteSessions: false, remoteRunNext: false, remoteStartRuns: false, remoteUsage: false, remoteDietActions: false };
+const NO_SETTINGS: Settings = { model: null, effort: null, permissionMode: null, compactBetweenTasks: true, restartAfterConnectorChange: true, scheduledRun: false, remoteControl: false, remoteNeeds: false, remoteSecurity: false, remoteSessions: false, remoteRunNext: false, remoteStartRuns: false, remoteUsage: false, remoteDietActions: false, remoteTrail: false };
 
 const NO_CLOUD: CloudStatus = { state: 'off', url: '', note: null };
 

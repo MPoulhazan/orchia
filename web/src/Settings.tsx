@@ -342,6 +342,14 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
       )}
       {paired && settings.remoteSessions && (
         <Field
+          label="Turn activity on Orchia Cloud"
+          description="Adds each turn's steps in short to its live card: Read 6 → Edit 3 → npm test ✗ → Edit 1 → npm test ✓. Files read, searched or edited are only counted, never named; a connector shows its server's name; a shell command shows its text, masked and cut like a permission request. The Claude app shows the full conversation through Remote Control; this is the summary."
+        >
+          <Options items={ON_OFF} value={settings.remoteTrail ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteTrail: v === 'on' })} />
+        </Field>
+      )}
+      {paired && settings.remoteSessions && (
+        <Field
           label="Start runs from Orchia Cloud"
           description="When a session has lots ready and not started (a plan split into lots waiting for approval, or Run as a sequence on Claude's last answer), adds a Start button on the Runs page. Orchia Cloud only sends the run's ID, so it starts the lots exactly as Orchia split them here, each one committed, and only while they are still on offer and the session is free. Editing the lots or choosing Clear between lots stays on this computer. Permission requests still ask as usual."
         >
@@ -400,6 +408,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           )}
           {settings.remoteSessions && (
             <li>When a lot of a run ends: its number, whether it said it was done or blocked and why, which checks passed (tests, types, build, lint, push), how many files changed, the short hash of its commit, how long it took, its cost and the summary of Claude's last reply. Never the lot's prompt</li>
+          )}
+          {settings.remoteSessions && settings.remoteTrail && (
+            <li>The steps of each turn in short: how many files were read, searched or edited in a row (never their names), a connector's server name, and each shell command's text, masked and cut at 80 characters, with whether it succeeded</li>
           )}
           {settings.remoteSessions && settings.remoteRunNext && (
             <li>For a session whose Up next is on hold: the next item's ID and why it is on hold, never its text</li>
