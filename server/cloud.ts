@@ -11,7 +11,7 @@ import type { Triage } from './triage.ts';
 // turned on, also what needs you (RemoteNeed below); with "Security alerts in Orchia Cloud", the
 // open security issues (RemoteFinding); with "Sessions on Orchia Cloud", the running sessions and how
 // each lot of a run ended (RemoteLotResult). Never prompts, code, terminal output or a secret's value.
-// The cloud can only answer a permission request that is already waiting: never start one, never type.
+// The cloud answers nothing: requests and questions are answered in the Claude app, through Remote Control.
 // From the Security page it may ask for a fix that only restricts Claude (RemoteFix), nothing else.
 
 const CLOUD_URL = (process.env.ORCHIA_CLOUD_URL ?? 'https://app.orchia.app').replace(/\/$/, '');
@@ -45,23 +45,14 @@ export interface RemoteNeed {
   sessionId: string;
   session: string;
   project: string;
-  /**
-   * `permission` can be answered from the phone; `waiting` (a question, a plan) only when it carries
-   * `question`, by picking among Claude's options; `done` cannot.
-   */
+  /** What waits. Nothing is answered through Orchia Cloud: with Remote Control on, `remoteUrl` opens the session in the Claude app. */
   kind: 'permission' | 'waiting' | 'done';
   detail: string | null;
   permission: { id: string; tool: string; verb: string; target: string } | null;
   /** The end-of-turn summary, for `done`. */
   summary: string | null;
-  /** Claude's question and its options, while "Answer Claude's questions" is on. Sent only when present. */
-  question?: RemoteQuestion;
-}
-
-/** A question from Claude (AskUserQuestion) the phone may answer, by picking among its options only. */
-export interface RemoteQuestion {
-  id: string;
-  items: { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[];
+  /** Remote Control is on: the session's claude.ai link, where the phone answers it in the Claude app. */
+  remoteUrl: string | null;
 }
 
 /**
@@ -195,8 +186,6 @@ export interface CloudHooks {
   usage: () => RemoteUsage | null;
   /** Running sessions; null while "Sessions on Orchia Cloud" is off. */
   sessions: () => RemoteSession[] | null;
-  /** Applies an Allow or Deny from the phone; returns why it was refused, or null once applied. */
-  answer: (sessionId: string, permissionId: string, allow: boolean) => string | null;
   /** Applies the fix of a security issue from the cloud's Security page; returns why it was refused, or null once applied. */
   fix: (findingId: string) => string | null;
   /** Runs the item Up next holds back, by ID; returns why it was refused, or null once started. */
@@ -205,8 +194,6 @@ export interface CloudHooks {
   startRun: (sessionId: string, readyId: string) => string | null;
   /** Turns "Pause after this lot" on or off; returns why it was refused, or null once done. */
   pause: (sessionId: string, on: boolean) => string | null;
-  /** Answers Claude's waiting question with labels it offered; returns why it was refused, or null once answered. */
-  answerQuestion: (sessionId: string, questionId: string, picked: Record<string, unknown>) => string | null;
   /** Applies, or undoes, a token diet change asked from the Usage page; returns why it was refused, or null once done. */
   diet: (project: string, key: string, undo: boolean) => Promise<string | null>;
 }
@@ -392,10 +379,9 @@ export class CloudLink {
         this.report();
         this.flushLots();
       }
-      if (msg.type === 'answer' && typeof msg.requestId === 'string') {
-        const ok = typeof msg.sessionId === 'string' && typeof msg.permissionId === 'string' && typeof msg.allow === 'boolean';
-        const error = ok ? this.hooks.answer(msg.sessionId, msg.permissionId, msg.allow) : 'Malformed answer';
-        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
+      // Answers now go through Claude Code's Remote Control; an older Orchia Cloud still gets a clear no.
+      if ((msg.type === 'answer' || msg.type === 'answer-question') && typeof msg.requestId === 'string') {
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error: 'Answer it in the Claude app: turn on Remote Control for this session in Orchia.' }));
       }
       if (msg.type === 'fix' && typeof msg.requestId === 'string') {
         const error = typeof msg.findingId === 'string' ? this.hooks.fix(msg.findingId) : 'Malformed fix';
@@ -407,11 +393,6 @@ export class CloudLink {
         (ok ? this.hooks.diet(msg.project, msg.key, msg.undo === true) : Promise.resolve('Malformed request'))
           .catch((err: Error) => err.message)
           .then((error) => ws.send(JSON.stringify({ type: 'answered', requestId, error })));
-      }
-      if (msg.type === 'answer-question' && typeof msg.requestId === 'string') {
-        const ok = typeof msg.sessionId === 'string' && typeof msg.questionId === 'string' && !!msg.answers && typeof msg.answers === 'object';
-        const error = ok ? this.hooks.answerQuestion(msg.sessionId, msg.questionId, msg.answers) : 'Malformed answer';
-        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
       }
       if (msg.type === 'start-run' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.readyId === 'string';

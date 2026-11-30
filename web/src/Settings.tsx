@@ -32,12 +32,6 @@ const ON_OFF: { value: 'on' | 'off'; label: string }[] = [
   { value: 'off', label: 'Off' },
 ];
 
-const REMOTE_ANSWERS: { value: Settings['remoteAnswers']; label: string; description: string }[] = [
-  { value: 'all', label: 'Allow and Deny', description: 'Allow and Deny both work from your phone. "Always allow" stays on this computer.' },
-  { value: 'no-shell', label: 'No shell commands', description: 'Shell commands (Bash, PowerShell) can only be allowed here. Everything else, and Deny, works from your phone.' },
-  { value: 'deny-only', label: 'Deny only', description: 'Your phone can only deny, which stops the turn. Allowing stays on this computer.' },
-];
-
 const SMOOTH_SCROLL:{ value: SmoothScrollPref; label: string }[] = [
   { value: 'system', label: 'System' },
   { value: 'on', label: 'On' },
@@ -248,9 +242,8 @@ function Options<T extends string | null>(props: { items: { value: T; label: str
 
 /** Optional pairing with an Orchia Cloud account. Says exactly what leaves this machine before it does. */
 function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; settings: Settings; onChange: (patch: Partial<Settings>) => void }) {
-  const { cloud, answerCounts, settings } = props;
+  const { cloud, settings } = props;
   const paired = cloud.state === 'connected' || cloud.state === 'connecting';
-  const answers = REMOTE_ANSWERS.find((a) => a.value === settings.remoteAnswers) ?? REMOTE_ANSWERS[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -318,29 +311,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
       {paired && (
         <Field
           label="Needs you on your phone"
-          description="Shows the sessions that need you on Orchia Cloud, with a notification, so you can allow or deny a waiting request from your phone. The phone can only answer a request Claude already made: it can't start one or type in a session."
+          description="Shows the sessions that need you on Orchia Cloud, with a notification. Nothing is answered through Orchia Cloud: for a session with Remote Control on (Phone button), it links to the session in the Claude app, where you answer requests and questions, or type."
         >
           <Options items={ON_OFF} value={settings.remoteNeeds ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteNeeds: v === 'on' })} />
-        </Field>
-      )}
-      {paired && settings.remoteNeeds && (
-        <Field label="From your phone" description={answers.description}>
-          <Options items={REMOTE_ANSWERS} value={settings.remoteAnswers} onChange={(remoteAnswers) => props.onChange({ remoteAnswers })} />
-        </Field>
-      )}
-      {paired && settings.remoteNeeds && (
-        <Field
-          label="Answer Claude's questions"
-          description="When Claude asks a question with options to choose from, shows them on your phone so you can pick one. Only the options Claude offered can be picked, and this computer checks the answer again; anything that needs typing stays here. The question stays in the terminal meanwhile, and the first answer, here or there, applies."
-        >
-          <Options items={ON_OFF} value={settings.remoteQuestions ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteQuestions: v === 'on' })} />
-        </Field>
-      )}
-      {paired && settings.remoteNeeds && (
-        <Field label="Answers so far" description="Allow and Deny on permission requests. Counted on this computer and never sent. Answers typed in the terminal aren't counted.">
-          <span className="cloud-state">
-            {answerCounts.phone} from your phone · {answerCounts.computer} on this computer
-          </span>
         </Field>
       )}
       {paired && (
@@ -407,7 +380,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             <>
               <li>For each session that needs you: its name and its project's name</li>
               <li>Why it waits, and a permission request's tool and target (the command, file or URL, cut at 300 characters)</li>
-              {settings.remoteQuestions && <li>A question from Claude with options: its text, short title and each option's label and description (not sent if one is too long or holds a secret)</li>}
+              <li>With Remote Control on, the session's claude.ai link (it only opens once signed in to your Claude account)</li>
               <li>The summary of a finished turn you haven't looked at yet</li>
             </>
           )}

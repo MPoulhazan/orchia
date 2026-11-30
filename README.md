@@ -8,7 +8,7 @@ If a lot fails or Claude asks something, the rest waits for you. Your GitHub iss
 through the same queue, each one ending in a commit with `Fixes #N`.
 
 Meanwhile, every permission request from every session lands in one inbox with **Allow**
-and **Deny**, on your computer or your phone.
+and **Deny** on your computer, and in the Claude app on your phone through Remote Control.
 
 ```sh
 npx orchia
@@ -38,8 +38,8 @@ they are, and nothing leaves your machine.
   each becomes a queued task that ends in a commit with `Fixes #N`.
 - **One inbox for every session.** Sessions waiting on a permission, a question or a plan
   come first, with **Allow** and **Deny** right there, without opening the session.
-- **From your phone, if you want.** Optional and off by default: answer requests or start
-  the next lot from Orchia Cloud, or open a session in the Claude app with Remote Control.
+- **From your phone, if you want.** Optional and off by default: follow runs and start
+  the next lot from Orchia Cloud, and answer in the Claude app through Remote Control.
 - **Its own copy of the repo.** Let a session work in an isolated copy, then review and
   merge it.
 - **Security alerts.** Your connectors, skills and plugins are checked against known CVEs.
@@ -442,15 +442,12 @@ Orchia starts processes on your machine, so it is built to be reachable only by 
   is sent. The device token is saved in `~/.orchia/cloud.json`; Disconnect, or Unpair
   from Devices on the cloud, revokes it. Set `ORCHIA_CLOUD_URL` to use another server.
 - "Needs you on your phone", a second switch that is also off by default, sends the
-  sessions that need you to the cloud so you can allow or deny from your phone: each
+  sessions that need you to the cloud, with a notification, to read only: each
   one's session and project name, why it waits, a permission request's tool and target
   (the command, file or URL), and the summary of a finished turn. Still no code or
   terminal output, and no prompts apart from a session's name, which can be the start
-  of its first prompt, with any recognized secret masked. The phone can only answer a request Claude already made,
-  never start one or type in a session, and "Always allow" stays on your computer.
-  Settings can limit it to Deny, or keep shell commands for the computer. Claude Code's
-  own deny rules still apply. Settings also shows how many requests you answered from the
-  phone and from the computer; that count stays on your computer.
+  of its first prompt, with any recognized secret masked. Nothing is answered through Orchia Cloud: with Remote
+  Control on for a session, its claude.ai link goes too, and you answer in the Claude app.
 - "Sessions on Orchia Cloud", another switch that is off by default, lists the sessions
   running on this computer on the cloud's Devices page: each one's name (its title, or
   the start of its first prompt), its project's name, whether it is working, waiting or idle, its lot number in a sequence, and its cost.
