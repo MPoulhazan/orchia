@@ -1,0 +1,16 @@
+{
+  "name": "orchia",
+  "owner": { "name": "Orchia" },
+  "metadata": {
+    "description": "Recipes for Claude Code that end in a verified result."
+  },
+  "plugins": [
+    {
+      "name": "fix-ci",
+      "source": "./plugins/fix-ci",
+      "description": "Make a failing CI pass again: guardrails against cheating, a check run before Claude may stop, and a log of every run.",
+      "version": "0.1.0",
+      "category": "development"
+    }
+  ]
+}

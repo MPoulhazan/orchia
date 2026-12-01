@@ -1,0 +1,8 @@
+{
+  "name": "fix-ci",
+  "description": "Make a failing CI pass again: guardrails against cheating, a check run before Claude may stop, and a log of every run.",
+  "version": "0.1.0",
+  "author": { "name": "Orchia" },
+  "homepage": "https://github.com/MPoulhazan/orchia/tree/main/plugins/fix-ci",
+  "license": "MIT"
+}

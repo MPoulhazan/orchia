@@ -412,6 +412,16 @@ Orchia Cloud doesn't know about Later: there, the alert stays open until it is d
 
 Decisions are kept in `~/.orchia/triage.json`, alerts put off in `~/.orchia/later.json`.
 
+## Recipes
+
+Plugins for Claude Code that end in a verified result, installable without Orchia.
+
+- [fix-ci](plugins/fix-ci): make a failing CI pass again. Guardrails refuse skipped tests and loosened CI steps, and Claude cannot finish while the failing check still fails.
+
+```
+/plugin install fix-ci --marketplace MPoulhazan/orchia
+```
+
 ## Environment
 
 | Variable        | Default      | Purpose                         |
