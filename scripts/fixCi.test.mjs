@@ -148,3 +148,18 @@ test('stop ends the run at once, with the reason logged', () => {
   assert.equal(last.outcome, 'stopped');
   assert.equal(last.reason, 'needs a CI secret');
 });
+
+test('session start: reminds of a red CI on the latest commit, once every few hours', async () => {
+  const { redCi } = await import('../plugins/fix-ci/scripts/fix-ci.mjs');
+  const run = (headSha, status, conclusion, name = 'CI') => ({ headSha, status, conclusion, workflowName: name, url: `u/${name}` });
+  assert.equal(redCi([]), null);
+  assert.equal(redCi([run('b', 'completed', 'success'), run('a', 'completed', 'failure')]), null, 'fixed since');
+  assert.equal(redCi([run('b', 'in_progress', null), run('a', 'completed', 'failure')]), null, 'still running');
+  const red = redCi([run('b', 'completed', 'failure', 'Tests'), run('b', 'completed', 'success', 'Lint')]);
+  assert.deepEqual(red, { sha: 'b', failed: [{ name: 'Tests', url: 'u/Tests' }] });
+  const now = Date.now();
+  assert.equal(redCi([run('b', 'completed', 'failure')], { b: now - 60_000 }, now), null, 'just said');
+  assert.ok(redCi([run('b', 'completed', 'failure')], { b: now - 7 * 3600_000 }, now), 'said long ago');
+  assert.equal(redCi([run('b', 'completed', 'success'), run('b', 'completed', 'failure')]), null, 'a re-run passed');
+  assert.equal(redCi([{ ...run('b', 'completed', 'failure', 'Dependabot Updates'), event: 'dynamic' }]), null, 'run by GitHub itself');
+});

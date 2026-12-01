@@ -10,6 +10,7 @@ Then, in a repository whose CI is red: `/fix-ci` (optionally with the run link o
 
 ## What it does
 
+0. **Reminder** (hook at session start): when the latest pushed commit of the branch has a failed CI run, you see it, and Claude offers to fix it in its first reply. It does not start on its own. Said at most once every 6 hours per commit; runs GitHub starts itself (Dependabot, CodeQL) are ignored. Needs `gh`.
 1. **Method** (skill): read the failed logs (`gh run view --log-failed`), reproduce the failure on your machine, fix the cause, have the diff reviewed, commit, push if your instructions allow it, watch the new run.
 2. **Guardrails** (hooks), only during a `/fix-ci` run and only in that session:
    - refused: skipping, isolating, deleting or emptying a test; `continue-on-error`, `allow_failure` or `|| true` added to a CI file; force push; `--no-verify`.

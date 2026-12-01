@@ -321,6 +321,69 @@ export function onStop(input) {
 }
 
 // ---------------------------------------------------------------------------
+// Reminder at session start: the CI of this branch is red.
+
+const REMIND_EVERY_MS = 6 * 60 * 60 * 1000;
+const FAILED = ['failure', 'timed_out', 'startup_failure'];
+
+/**
+ * Failed runs of the branch's latest pushed commit, or null when there is nothing to say:
+ * no run, still running, green, or already said for this commit in the last hours.
+ */
+export function redCi(runs, seen = {}, now = Date.now()) {
+  // Runs GitHub starts itself (Dependabot, CodeQL default setup) are not the project's CI.
+  const own = (runs ?? []).filter((r) => r.event !== 'dynamic');
+  if (!own.length) return null;
+  const sha = own[0].headSha;
+  // Newest first: keep each workflow's latest run on that commit, so a re-run that passed wins.
+  const latest = new Map();
+  for (const r of own) if (r.headSha === sha && !latest.has(r.workflowName || r.name)) latest.set(r.workflowName || r.name, r);
+  const failed = [...latest.values()].filter((r) => r.status === 'completed' && FAILED.includes(r.conclusion));
+  if (!failed.length) return null;
+  if (seen[sha] && now - seen[sha] < REMIND_EVERY_MS) return null;
+  return { sha, failed: failed.map((r) => ({ name: r.workflowName || r.name, url: r.url })) };
+}
+
+export function onSessionStart(input) {
+  if (input.source && input.source !== 'startup') return null;
+  const cwd = input.cwd;
+  const branch = git(cwd, ['branch', '--show-current']);
+  if (!branch || !git(cwd, ['remote', 'get-url', 'origin'])) return null;
+  const r = spawnSync(
+    'gh',
+    ['run', 'list', '--branch', branch, '--limit', '15', '--json', 'headSha,status,conclusion,name,workflowName,url,event'],
+    { cwd, encoding: 'utf8', timeout: 8000 },
+  );
+  if (r.status !== 0) return null;
+  let runs;
+  try {
+    runs = JSON.parse(r.stdout || '[]');
+  } catch {
+    return null;
+  }
+  const seenFile = join(home(), 'reminded.json');
+  const seen = readJson(seenFile) ?? {};
+  const red = redCi(runs, seen);
+  if (!red) return null;
+  seen[red.sha] = Date.now();
+  for (const [sha, at] of Object.entries(seen)) if (Date.now() - at > 7 * 24 * 3600 * 1000) delete seen[sha];
+  mkdirSync(home(), { recursive: true });
+  writeFileSync(seenFile, JSON.stringify(seen));
+  const list = red.failed.map((f) => `- ${f.name}: ${f.url}`).join('\n');
+  const short = red.sha.slice(0, 7);
+  return {
+    systemMessage: `fix-ci: the CI of ${branch} is red (${red.failed.map((f) => f.name).join(', ')}, commit ${short}). Type /fix-ci to repair it.`,
+    hookSpecificOutput: {
+      hookEventName: 'SessionStart',
+      additionalContext:
+        `The CI of branch ${branch} failed on its latest pushed commit ${short}:\n${list}\n` +
+        'In your first reply, tell the user in one line, in their language, and offer to fix it with /fix-ci. ' +
+        'Do not start fixing it unless they agree. If they agree, use the fix-ci skill.',
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 
 function report() {
@@ -355,7 +418,9 @@ async function main() {
     let raw = '';
     for await (const chunk of process.stdin) raw += chunk;
     const input = JSON.parse(raw || '{}');
-    const handler = { UserPromptSubmit: onPrompt, PreToolUse: onPreToolUse, Stop: onStop }[input.hook_event_name];
+    const handler = { SessionStart: onSessionStart, UserPromptSubmit: onPrompt, PreToolUse: onPreToolUse, Stop: onStop }[
+      input.hook_event_name
+    ];
     const out = handler ? handler(input) : null;
     if (out) process.stdout.write(JSON.stringify(out));
     return;
