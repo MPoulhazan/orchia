@@ -3,6 +3,7 @@ import { hostname, platform } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import type { Triage } from './triage.ts';
+import type { RemoteStack } from './stackDiscovery.ts';
 
 // Optional link to an Orchia Cloud account. Off until the user turns it on in Settings; pairing
 // works like `gh auth login`: Orchia shows a code, the user approves it in the browser.
@@ -13,6 +14,8 @@ import type { Triage } from './triage.ts';
 // each lot of a run ended (RemoteLotResult). Never prompts, code, terminal output or a secret's value.
 // The cloud answers nothing: requests and questions are answered in the Claude app, through Remote Control.
 // From the Security page it may ask for a fix that only restricts Claude (RemoteFix), nothing else.
+// With "Stack on Orchia Cloud", the stack Claude mapped in each project (RemoteStack), and the cloud
+// may ask for a new map of a project, which starts a discovery session here (stackRescan).
 
 const CLOUD_URL = (process.env.ORCHIA_CLOUD_URL ?? 'https://app.orchia.app').replace(/\/$/, '');
 /** Close code the cloud sends when this device was unpaired there. */
@@ -215,6 +218,10 @@ export interface CloudHooks {
   pause: (sessionId: string, on: boolean) => string | null;
   /** Applies, or undoes, a token diet change asked from the Usage page; returns why it was refused, or null once done. */
   diet: (project: string, key: string, undo: boolean) => Promise<string | null>;
+  /** The stack Claude mapped in each project; null while "Stack on Orchia Cloud" is off. */
+  stack: () => RemoteStack[] | null;
+  /** Starts Claude's stack discovery in a project, by its name; returns why it was refused, or null once started. */
+  stackRescan: (project: string) => string | null;
 }
 
 export class CloudLink {
@@ -230,6 +237,7 @@ export class CloudLink {
   private sentSecurity: string | null = null;
   private sentSessions: string | null = null;
   private sentUsage: string | null = null;
+  private sentStack: string | null = null;
   /** Lot results not sent yet: an event, unlike the rest, so one that ends offline waits here. */
   private lotOutbox: RemoteLotResult[] = [];
 
@@ -286,6 +294,13 @@ export class CloudLink {
     if (usageJson !== this.sentUsage) {
       this.sentUsage = usageJson;
       ws.send(JSON.stringify({ type: 'usage', usage }));
+    }
+    // null: the switch is off. The cloud keeps the stack it has, which describes the projects, not this computer.
+    const stack = this.hooks.stack();
+    const stackJson = JSON.stringify(stack);
+    if (stackJson !== this.sentStack) {
+      this.sentStack = stackJson;
+      ws.send(JSON.stringify({ type: 'stack', items: stack }));
     }
   }
 
@@ -394,6 +409,7 @@ export class CloudLink {
         this.sentSecurity = null;
         this.sentSessions = null;
         this.sentUsage = null;
+        this.sentStack = null;
         this.set({ state: 'connected', url: saved.url, name: saved.name });
         this.report();
         this.flushLots();
@@ -421,6 +437,10 @@ export class CloudLink {
       if (msg.type === 'pause' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.on === 'boolean';
         const error = ok ? this.hooks.pause(msg.sessionId, msg.on) : 'Malformed request';
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
+      }
+      if (msg.type === 'stack-rescan' && typeof msg.requestId === 'string') {
+        const error = typeof msg.project === 'string' ? this.hooks.stackRescan(msg.project) : 'Malformed request';
         ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
       }
       if (msg.type === 'run-next' && typeof msg.requestId === 'string') {

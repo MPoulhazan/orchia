@@ -59,6 +59,7 @@ import { checkToken, cliToken, probeConnector, tokenHelp } from './mcpProbe.ts';
 import { configFrom, type McpServerConfig } from './mcpSource.ts';
 import { catalogSkills, suggestionsWithStars, suggestSkills } from './skillCatalog.ts';
 import { copySkill,installPlugin, newSkillPrompt, pluginCatalog, projectSkills, setEnabled, skillsElsewhere } from './skills.ts';
+import { StackInventories, discoveryPrompt, type RemoteStack } from './stackDiscovery.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.ORCHIA_PORT ?? 4317);
@@ -83,7 +84,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -389,6 +390,53 @@ function remoteFix(findingId: string): string | null {
     return (err as Error).message;
   }
   broadcast();
+  return null;
+}
+
+// ---- Stack on Orchia Cloud ---------------------------------------------------
+// The stack Claude mapped in each project (.orchia/stack.json, see stackDiscovery.ts), sent with
+// "Stack on Orchia Cloud" on; the cloud's "Rescan with Claude" starts a discovery session here.
+
+const stackInventories = new StackInventories();
+const STACK_DISCOVERY_NAME = 'Stack discovery';
+let stackRefreshing = false;
+
+/** Reads the projects' inventories again where they changed, and sends them when they did. */
+function refreshStack() {
+  if (stackRefreshing || !settings.get().remoteStack) return;
+  stackRefreshing = true;
+  stackInventories
+    .refresh(projects.list())
+    .then((changed) => {
+      if (changed) cloud.report();
+    })
+    .catch((err) => console.error('Could not read the stack inventories:', err))
+    .finally(() => {
+      stackRefreshing = false;
+    });
+}
+setInterval(refreshStack, 60 * 1000).unref();
+setImmediate(refreshStack);
+
+function remoteStack(): RemoteStack[] | null {
+  if (!settings.get().remoteStack) return null;
+  return stackInventories.get();
+}
+
+/** "Rescan with Claude" from the cloud: a discovery session in the project, by its name. */
+function remoteStackRescan(name: string): string | null {
+  if (!settings.get().remoteStack) return 'Stack on Orchia Cloud is turned off in Orchia on this computer.';
+  const found = findProject(projects.list(), name);
+  if ('error' in found) return `No project "${clip(name, 100)}" in Orchia on this computer.`;
+  const busy = [...sessions.values()].some((s) => s.projectId === found.project.id && s.name === STACK_DISCOVERY_NAME && s.status === 'running');
+  if (busy) return 'A stack discovery is already running in this project.';
+  try {
+    const session = createSession(found.project.id);
+    session.rename(STACK_DISCOVERY_NAME);
+    session.sendWhenReady(discoveryPrompt());
+  } catch (err) {
+    return (err as Error).message;
+  }
   return null;
 }
 
@@ -1130,10 +1178,11 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/settings$/, async (req) => {
     const body = await readJson(req);
     const patch: Record<string, unknown> = {};
-    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteControl', 'remoteNeeds', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns', 'remoteUsage', 'remoteDietActions', 'remoteTrail']) if (key in body) patch[key] = body[key] ?? null;
+    for (const key of ['model', 'effort', 'permissionMode', 'compactBetweenTasks', 'restartAfterConnectorChange', 'scheduledRun', 'remoteControl', 'remoteNeeds', 'remoteSecurity', 'remoteSessions', 'remoteRunNext', 'remoteStartRuns', 'remoteUsage', 'remoteDietActions', 'remoteTrail', 'remoteStack']) if (key in body) patch[key] = body[key] ?? null;
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));
+      if ('remoteStack' in patch) refreshStack();
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
     }

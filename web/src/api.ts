@@ -260,6 +260,7 @@ export interface Settings {
   remoteUsage: boolean;
   remoteDietActions: boolean;
   remoteTrail: boolean;
+  remoteStack: boolean;
   remoteRunNext: boolean;
   remoteStartRuns: boolean;
 }

@@ -372,10 +372,18 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           <Options items={ON_OFF} value={settings.remoteDietActions ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteDietActions: v === 'on' })} />
         </Field>
       )}
+      {paired && (
+        <Field
+          label="Stack on Orchia Cloud"
+          description="Shows on Orchia Cloud's Stack page what each project runs on: hosting, database, domain, email, payments, AI, CI. Claude maps it in a session named Stack discovery, which reads the repo (only the names of the variables in .env.example, never a .env file) and the Vercel or Supabase connectors when the project has them, read only, then writes .orchia/stack.json. Rescan with Claude on the Stack page starts that session here; nothing else can be started from there."
+        >
+          <Options items={ON_OFF} value={settings.remoteStack ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteStack: v === 'on' })} />
+        </Field>
+      )}
       <Field
         label="What is sent"
         description={
-          settings.remoteNeeds || settings.remoteSecurity || settings.remoteSessions || settings.remoteUsage
+          settings.remoteNeeds || settings.remoteSecurity || settings.remoteSessions || settings.remoteUsage || settings.remoteStack
             ? "Your code and terminal output never leave this computer. Neither do your prompts, apart from a session's name, which can be the start of its first prompt."
             : 'Your code, prompts, terminal output, file and project names never leave this computer.'
         }
@@ -425,6 +433,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
               <li>For each token diet finding: its project, kind, title and token weight, never a prompt's text</li>
               {settings.remoteDietActions && <li>For connectors turned off from Orchia Cloud: the project's name, how many, and when, so it can be undone</li>}
             </>
+          )}
+          {settings.remoteStack && (
+            <li>For each project Claude mapped: its name, when the map was written, and for each part of its stack its kind, provider, name, the provider's id for it, plan, region and console link, and which parts call which. Never a secret or a variable's value</li>
           )}
         </ul>
       </Field>
