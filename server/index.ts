@@ -1,3 +1,4 @@
+import { fixLot, parseStackFix } from './stackFix.ts';
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -86,7 +87,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan, registrars: remoteRegistrars, providers: remoteProviders });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan, registrars: remoteRegistrars, providers: remoteProviders, stackFix: remoteStackFix, providerAction: remoteProviderAction });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -469,6 +470,37 @@ function remoteStackRescan(name: string): string | null {
     return (err as Error).message;
   }
   return null;
+}
+
+/**
+ * "Fix with Claude" from the cloud's Stack page (Stack lot 11): only the risk's facts arrive; the
+ * lot is written here (stackFix.ts) and runs as a run of one lot, committed, which Runs follows.
+ */
+function remoteStackFix(msg: unknown): string | null {
+  const { remoteStack: sent, remoteStackFix: allowed } = settings.get();
+  if (!sent || !allowed) return 'Fix with Claude from Orchia Cloud is turned off in Orchia on this computer.';
+  const fix = parseStackFix(msg);
+  if (!fix) return 'Malformed request';
+  const found = findProject(projects.list(), fix.project);
+  if ('error' in found) return `No project "${clip(fix.project, 100)}" in Orchia on this computer.`;
+  const busy = [...sessions.values()].some((s) => s.projectId === found.project.id && s.name === fix.name && s.status === 'running');
+  if (busy) return 'This fix is already running in this project.';
+  try {
+    const session = createSession(found.project.id);
+    session.rename(fix.name);
+    session.startLots([fixLot(fix)]);
+  } catch (err) {
+    return (err as Error).message;
+  }
+  return null;
+}
+
+/** A provider write asked from the cloud (Stack lot 11): only with the write token given for it here. */
+async function remoteProviderAction(provider: string, action: string, target: string): Promise<string | null> {
+  if (!settings.get().remoteStack) return 'Stack on Orchia Cloud is turned off in Orchia on this computer.';
+  if (action === 'auto-renew') return registrarStore.act(provider, action, target);
+  if (action === 'keep-awake' || action === 'restore') return providerStore.act(provider, action, target);
+  return 'Unknown action';
 }
 
 // ---- Live state -------------------------------------------------------------

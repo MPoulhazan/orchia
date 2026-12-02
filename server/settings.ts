@@ -41,6 +41,8 @@ export interface Settings {
   remoteTrail: boolean;
   /** Once paired, send the stack Claude mapped in each project (.orchia/stack.json), and let Orchia Cloud ask for a new map. */
   remoteStack: boolean;
+  /** Once the stack is sent, let Orchia Cloud start a lot fixing a risk of a project (Fix with Claude), from the risk's facts. */
+  remoteStackFix: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -60,6 +62,7 @@ const DEFAULTS: Settings = {
   remoteDietActions: false,
   remoteTrail: false,
   remoteStack: false,
+  remoteStackFix: false,
 };
 
 /** Keeps known values only, so a hand-edited or older file never breaks a launch. */
@@ -81,6 +84,7 @@ function clean(raw: any): Settings {
     remoteDietActions: raw?.remoteDietActions === true,
     remoteTrail: raw?.remoteTrail === true,
     remoteStack: raw?.remoteStack === true,
+    remoteStackFix: raw?.remoteStackFix === true,
   };
 }
 
@@ -122,6 +126,7 @@ export class SettingsStore {
     if (typeof next.remoteDietActions !== 'boolean') throw new Error('remoteDietActions must be true or false');
     if (typeof next.remoteTrail !== 'boolean') throw new Error('remoteTrail must be true or false');
     if (typeof next.remoteStack !== 'boolean') throw new Error('remoteStack must be true or false');
+    if (typeof next.remoteStackFix !== 'boolean') throw new Error('remoteStackFix must be true or false');
     this.settings = next;
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.settings, null, 2));

@@ -224,6 +224,10 @@ export interface CloudHooks {
   stack: () => RemoteStack[] | null;
   /** Starts Claude's stack discovery in a project, by its name; returns why it was refused, or null once started. */
   stackRescan: (project: string) => string | null;
+  /** Starts a lot fixing a Stack risk from its facts (Fix with Claude); returns why it was refused, or null once started. */
+  stackFix: (msg: unknown) => string | null;
+  /** Does a provider action with the write token the user gave for it; returns why it was refused, or null once done. */
+  providerAction: (provider: string, action: string, target: string) => Promise<string | null>;
   /** The registrars' last checks (domains, renewals, locks); null while "Stack on Orchia Cloud" is off. */
   registrars: () => RemoteRegistrar[] | null;
   /** The providers' last checks (quotas, renewals, security); null while "Stack on Orchia Cloud" is off. */
@@ -464,6 +468,16 @@ export class CloudLink {
       if (msg.type === 'stack-rescan' && typeof msg.requestId === 'string') {
         const error = typeof msg.project === 'string' ? this.hooks.stackRescan(msg.project) : 'Malformed request';
         ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error }));
+      }
+      if (msg.type === 'stack-fix' && typeof msg.requestId === 'string') {
+        ws.send(JSON.stringify({ type: 'answered', requestId: msg.requestId, error: this.hooks.stackFix(msg) }));
+      }
+      if (msg.type === 'provider-action' && typeof msg.requestId === 'string') {
+        const ok = typeof msg.provider === 'string' && typeof msg.action === 'string' && typeof msg.target === 'string';
+        const requestId = msg.requestId;
+        (ok ? this.hooks.providerAction(msg.provider, msg.action, msg.target) : Promise.resolve('Malformed request'))
+          .catch((err: Error) => err.message)
+          .then((error) => ws.send(JSON.stringify({ type: 'answered', requestId, error })));
       }
       if (msg.type === 'run-next' && typeof msg.requestId === 'string') {
         const ok = typeof msg.sessionId === 'string' && typeof msg.itemId === 'string';

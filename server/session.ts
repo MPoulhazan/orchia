@@ -751,6 +751,18 @@ export class Session extends EventEmitter {
     return true;
   }
 
+  /**
+   * Starts a run of lots written on this computer (Fix with Claude from Orchia Cloud): they go to the
+   * front of Up next, and lot 1 is sent as soon as Claude's prompt is ready, each lot committed.
+   */
+  startLots(lots: string[], options = DEFAULT_LOT_OPTIONS) {
+    this.queue.unshift(...queuedLots(lots, options));
+    this.runId = randomUUID();
+    this.lotBlocked = null;
+    this.lastLotDone = null;
+    if (!this.sendNextNow()) this.emit('change');
+  }
+
   applyActivity({ activity, detail }: ActivityUpdate) {
     if (this.status !== 'running') return;
     // One question fires several hooks; keep the first, most specific reason.

@@ -19,7 +19,9 @@ import type { Fetcher, RegistrarField } from './registrars.ts';
 
 export type ProviderCapability =
   | 'plan' | 'renewal' | 'bandwidth' | 'invocations' | 'databaseSize' | 'securityAdvisors' | 'pauseRisk'
-  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota' | 'cost' | 'deploys' | 'migrations';
+  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota' | 'cost' | 'deploys' | 'migrations'
+  // Stack lot 11: writes at the provider, only with a write token the user gave for them.
+  | 'write:keep-awake' | 'write:restore';
 
 export interface ProviderFact {
   provider: string;
@@ -54,6 +56,10 @@ export interface ProviderAdapter {
   capabilities: ProviderCapability[];
   fields: RegistrarField[];
   check(credentials: Record<string, string>, ctx: ProviderContext): Promise<ProviderFact[]>;
+  /** The writes the credentials allow (Stack lot 11): none unless a write token was given. */
+  writeCapabilities?(credentials: Record<string, string>): ProviderCapability[];
+  /** Does one write; returns the credentials to keep when it changes them (a project kept awake). */
+  act?(action: string, target: string, credentials: Record<string, string>, ctx: ProviderContext): Promise<Record<string, string> | void>;
 }
 
 const HOUR = 3600;
@@ -209,7 +215,28 @@ export const supabase: ProviderAdapter = {
   id: 'supabase',
   name: 'Supabase',
   capabilities: ['plan', 'databaseSize', 'securityAdvisors', 'pauseRisk', 'cost', 'migrations'],
-  fields: [{ key: 'token', label: 'Personal access token', secret: true, help: 'supabase.com › Account › Access Tokens. Used to read projects, advisors and the database size.' }],
+  fields: [
+    { key: 'token', label: 'Personal access token', secret: true, help: 'supabase.com › Account › Access Tokens. Used to read projects, advisors and the database size.' },
+    { key: 'writeToken', label: 'Token for writes (optional)', secret: true, help: 'Only to restore a paused project and keep a free project awake from Orchia Cloud\'s Stack page. Leave it empty and Orchia only reads. Supabase tokens are not scoped: give one you can revoke on its own.' },
+  ],
+  writeCapabilities: (creds) => (creds.writeToken?.trim() ? ['write:keep-awake', 'write:restore'] : []),
+  async act(action, ref, creds, ctx) {
+    const token = creds.writeToken?.trim();
+    if (!token) throw new Error('Give Supabase a token for writes in Orchia › Settings › Providers first.');
+    if (!/^[a-z0-9]{8,40}$/.test(ref)) throw new Error('Not a Supabase project ref');
+    if (action === 'restore') {
+      const res = await ctx.fetcher(`https://api.supabase.com/v1/projects/${ref}/restore`, { headers: { authorization: `Bearer ${token}`, 'x-orchia-method': 'POST', 'x-orchia-body': '{}' } });
+      if (!res.ok) throw new Error(`Supabase did not restore it (HTTP ${res.status}).`);
+      return;
+    }
+    if (action === 'keep-awake') {
+      if (!(await keepAwake(ref, token, ctx))) throw new Error('Could not reach the project with its anon key: is it paused?');
+      const refs = new Set((creds.keepAwake ?? '').split(',').filter(Boolean));
+      refs.add(ref);
+      return { ...creds, keepAwake: [...refs].join(',') };
+    }
+    throw new Error('Unknown action');
+  },
   async check(creds, ctx) {
     const token = creds.token?.trim();
     if (!token) throw new Error('Supabase: give an access token');
@@ -232,7 +259,14 @@ export const supabase: ProviderAdapter = {
       if (status !== 'ACTIVE_HEALTHY') continue;
 
       // Free projects pause after a week without requests: warn while there is time to act.
-      if (plan === 'free') {
+      if (plan === 'free' && (creds.keepAwake ?? '').split(',').includes(ref) && creds.writeToken?.trim()) {
+        // Kept awake on the user's request (Stack lot 11): one request through its API each check.
+        const awake = await keepAwake(ref, creds.writeToken.trim(), ctx);
+        facts.push(fact({
+          provider: 'supabase', match, key: 'pause-risk', type: 'finding', source: 'Supabase API', level: awake ? 'ok' : 'watch',
+          data: { category: 'reliability', severity: awake ? 'low' : 'moderate', title: awake ? `${p.name} is kept awake by Orchia: one request each hour` : `${p.name} could not be kept awake: its API did not answer` },
+        }));
+      } else if (plan === 'free') {
         let idleDays: number | null = null;
         try {
           const counts = await api(`/v1/projects/${ref}/analytics/endpoints/usage.api-requests-count`);
@@ -298,6 +332,19 @@ export const supabase: ProviderAdapter = {
     return facts;
   },
 };
+
+/** One request to a project's REST API with its anon key, so a free project is not paused for idling. */
+export async function keepAwake(ref: string, writeToken: string, ctx: ProviderContext): Promise<boolean> {
+  try {
+    const keys: any[] = await getJson(ctx.fetcher, `https://api.supabase.com/v1/projects/${ref}/api-keys`, writeToken, 'Supabase');
+    const anon = keys.find((k) => k?.name === 'anon' || k?.type === 'publishable')?.api_key;
+    if (typeof anon !== 'string' || !anon) return false;
+    const res = await ctx.fetcher(`https://${ref}.supabase.co/rest/v1/`, { headers: { apikey: anon, authorization: `Bearer ${anon}` } });
+    return res.status < 500;
+  } catch {
+    return false;
+  }
+}
 
 /** A migration version (YYYYMMDDHHMMSS, UTC) as a time, or null. */
 export function migrationTime(version: string): number | null {
@@ -561,9 +608,33 @@ export class ProviderStore {
       const v = typeof values[f.key] === 'string' ? (values[f.key] as string).trim() : '';
       next[f.key] = f.secret && v === '••••' ? old[f.key] ?? '' : v.slice(0, 500);
     }
+    // What Orchia Cloud asked to keep awake stays, while there is still a token for writes.
+    if (old.keepAwake && next.writeToken) next.keepAwake = old.keepAwake;
     this.credentials[id] = next;
     this.save();
     await this.check(adapter);
+  }
+
+  /** A write asked from Orchia Cloud (Stack lot 11): only one the credentials allow, then a check so the cloud sees it. */
+  async act(provider: string, action: string, target: string): Promise<string | null> {
+    const adapter = PROVIDERS.find((a) => a.id === provider);
+    const creds = this.credentials[provider];
+    if (!adapter || !creds) return `${provider} is not connected in Orchia on this computer.`;
+    if (!adapter.act || !(adapter.writeCapabilities?.(creds) ?? []).includes(`write:${action}` as ProviderCapability)) {
+      return `Give ${adapter.name} a token for writes in Orchia › Settings › Providers to do this from Orchia Cloud.`;
+    }
+    const ctx: ProviderContext = { ...this.context(), fetcher: this.io.fetcher ?? postAware(defaultFetch), run: this.io.run ?? defaultRun, now: Date.now() };
+    try {
+      const kept = await adapter.act(action, target, creds, ctx);
+      if (kept) {
+        this.credentials[provider] = kept;
+        this.save();
+      }
+    } catch (err) {
+      return redactSecrets((err as Error).message).slice(0, 300);
+    }
+    await this.check(adapter);
+    return null;
   }
 
   remove(id: string) {
@@ -599,7 +670,8 @@ export class ProviderStore {
     try {
       // Nothing that looks like a secret leaves, whatever a provider put in a title.
       const facts = (await adapter.check(creds, ctx)).slice(0, 300).map(cleanFact);
-      this.reports.set(adapter.id, { provider: adapter.id, capabilities: adapter.capabilities, state: 'connected', error: null, checkedAt: Date.now(), facts });
+      const capabilities = [...adapter.capabilities, ...(adapter.writeCapabilities?.(creds) ?? [])];
+      this.reports.set(adapter.id, { provider: adapter.id, capabilities, state: 'connected', error: null, checkedAt: Date.now(), facts });
     } catch (err) {
       const kept = this.reports.get(adapter.id)?.facts ?? [];
       this.reports.set(adapter.id, { provider: adapter.id, capabilities: adapter.capabilities, state: 'error', error: redactSecrets((err as Error).message).slice(0, 300), checkedAt: Date.now(), facts: kept });

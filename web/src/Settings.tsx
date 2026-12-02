@@ -380,6 +380,14 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           <Options items={ON_OFF} value={settings.remoteStack ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteStack: v === 'on' })} />
         </Field>
       )}
+      {paired && settings.remoteStack && (
+        <Field
+          label="Fix with Claude from Orchia Cloud"
+          description="Adds Fix with Claude on the Stack risks the code fixes: row level security, a dangling CNAME, DMARC, SPF, CAA, CSP and other headers, a vulnerable dependency, an oversized server. Orchia Cloud only sends the risk's facts (what was found, where, by which check); this computer writes the lot from its own instructions and runs it in the project, as a run of one lot, committed, that Runs follows. Claude never changes a live service from there: what only a provider's dashboard can change comes back as steps to do. Writes at a provider (auto-renew, a Supabase project kept awake) need a separate token for writes below."
+        >
+          <Options items={ON_OFF} value={settings.remoteStackFix ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteStackFix: v === 'on' })} />
+        </Field>
+      )}
       {paired && settings.remoteStack && <RegistrarsField />}
       {paired && settings.remoteStack && <ProvidersField />}
       <Field
@@ -444,6 +452,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           )}
           {settings.remoteStack && (
             <li>For each provider you connect: its quotas (used, limit, when they reset), plan and renewal date, server status and CPU, disk and RAM when an SSH user is given, a Supabase project's status, size and security advisor findings, a repo's last CI result and open Dependabot alerts with Claude's exposure verdict, when the gh token expires, Vercel's production deploys of the last week (time, state, commit and its first line, preview link) and the names and versions of a Supabase project's migrations. Never the API keys</li>
+          )}
+          {settings.remoteStack && (
+            <li>Which writes a token for writes allows (turn on auto-renew, keep a Supabase project awake, restore it), never the token</li>
           )}
         </ul>
       </Field>

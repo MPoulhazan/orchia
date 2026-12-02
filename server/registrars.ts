@@ -9,7 +9,9 @@ import { join } from 'node:path';
  * readable by this user only; only the domains' facts go to the cloud (RemoteRegistrars).
  */
 
-export type Capability = 'expiry' | 'autoRenew' | 'renewalPrice' | 'transferLock' | 'dnssec' | 'nameservers';
+export type Capability = 'expiry' | 'autoRenew' | 'renewalPrice' | 'transferLock' | 'dnssec' | 'nameservers'
+  // Stack lot 11: a write, only with a write token the user gave for it.
+  | 'write:auto-renew';
 
 export interface RegistrarDomain {
   name: string;
@@ -32,12 +34,23 @@ export interface RegistrarAdapter {
   /** What the user types in Settings, in order. */
   fields: RegistrarField[];
   listDomains(credentials: Record<string, string>, fetcher?: Fetcher): Promise<RegistrarDomain[]>;
+  /** The writes the credentials allow (Stack lot 11): none unless a write token was given. */
+  writeCapabilities?(credentials: Record<string, string>): Capability[];
+  act?(action: string, domain: string, credentials: Record<string, string>, fetcher?: Fetcher): Promise<void>;
 }
 
 export type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 const TIMEOUT_MS = 20_000;
-const defaultFetch: Fetcher = (url, init) => fetch(url, { headers: init?.headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+/** fetch, with a write when a call asks for one through the x-orchia-* headers (the Fetcher type only reads). */
+const defaultFetch: Fetcher = (url, init) => {
+  const headers = { ...(init?.headers ?? {}) };
+  const method = headers['x-orchia-method'];
+  const body = headers['x-orchia-body'];
+  delete headers['x-orchia-method'];
+  delete headers['x-orchia-body'];
+  return fetch(url, { method: method ?? 'GET', headers, body: method ? body : undefined, signal: AbortSignal.timeout(TIMEOUT_MS) });
+};
 
 /** Who serves a domain's DNS, from its nameservers: "cloudflare" for *.ns.cloudflare.com, else their domain. */
 export function dnsHostOf(nameservers: string[] | null, registrar: string): string | null {
@@ -78,7 +91,29 @@ export const cloudflare: RegistrarAdapter = {
       secret: true,
       help: 'A token with read access only: Account › Registrar: Domains: Read (wording may vary), Zone › Zone: Read and Zone › DNS: Read, for all zones.',
     },
+    {
+      key: 'writeToken',
+      label: 'Token for writes (optional)',
+      secret: true,
+      help: "Only to turn on auto-renew from Orchia Cloud's Renewals tab: a second token with Account › Registrar: Domains: Edit and nothing else. Leave it empty and Orchia only reads.",
+    },
   ],
+  writeCapabilities: (creds) => (creds.writeToken?.trim() ? ['write:auto-renew'] : []),
+  async act(action, domain, creds, fetcher = defaultFetch) {
+    const token = creds.writeToken?.trim();
+    if (!token) throw new Error('Give Cloudflare a token for writes in Orchia › Settings › Registrars first.');
+    if (action !== 'auto-renew') throw new Error('Unknown action');
+    const accounts = await cfGet('/accounts?per_page=50', token, fetcher);
+    for (const a of accounts.result ?? []) {
+      const path = `/accounts/${a.id}/registrar/domains/${encodeURIComponent(domain)}`;
+      const found = await cfGet(path, token, fetcher).catch(() => null);
+      if (!found) continue;
+      const put: Fetcher = (url, init) => fetcher(url, { headers: { ...(init?.headers ?? {}), 'content-type': 'application/json', 'x-orchia-method': 'PUT', 'x-orchia-body': JSON.stringify({ auto_renew: true }) } });
+      await cfGet(path, token, put);
+      return;
+    }
+    throw new Error(`Cloudflare: ${domain} is not registered in an account this token can write to.`);
+  },
   async listDomains(credentials, fetcher = defaultFetch) {
     const token = credentials.token?.trim();
     if (!token) throw new Error('Cloudflare: give an API token');
@@ -296,6 +331,25 @@ export class RegistrarStore {
     await this.check(adapter);
   }
 
+  /** A write asked from Orchia Cloud (Stack lot 11): only one the credentials allow, on a domain this registrar reported; then a check so the cloud sees it. */
+  async act(registrar: string, action: string, domain: string): Promise<string | null> {
+    const adapter = ADAPTERS.find((a) => a.id === registrar);
+    const creds = this.credentials[registrar];
+    if (!adapter || !creds) return `${registrar} is not connected in Orchia on this computer.`;
+    if (!adapter.act || !(adapter.writeCapabilities?.(creds) ?? []).includes(`write:${action}` as Capability)) {
+      return `Give ${adapter.name} a token for writes in Orchia › Settings › Registrars to do this from Orchia Cloud.`;
+    }
+    const name = domain.toLowerCase();
+    if (!DOMAIN.test(name) || !this.reports.get(registrar)?.domains.some((d) => d.name === name)) return `${adapter.name} did not report ${domain.slice(0, 100)}.`;
+    try {
+      await adapter.act(action, name, creds, this.fetcher);
+    } catch (err) {
+      return (err as Error).message.slice(0, 300);
+    }
+    await this.check(adapter);
+    return null;
+  }
+
   remove(id: string) {
     delete this.credentials[id];
     this.reports.delete(id);
@@ -330,7 +384,8 @@ export class RegistrarStore {
     try {
       // Only names Orchia Cloud takes: one odd entry must not get the whole report refused.
       const domains = (await adapter.listDomains(creds, this.fetcher)).filter((d) => DOMAIN.test(d.name));
-      this.reports.set(adapter.id, { registrar: adapter.id, capabilities: adapter.capabilities, state: 'connected', error: null, checkedAt: Date.now(), domains: domains.slice(0, 300) });
+      const capabilities = [...adapter.capabilities, ...(adapter.writeCapabilities?.(creds) ?? [])];
+      this.reports.set(adapter.id, { registrar: adapter.id, capabilities, state: 'connected', error: null, checkedAt: Date.now(), domains: domains.slice(0, 300) });
     } catch (err) {
       const message = (err as Error).message.slice(0, 300);
       const kept = this.reports.get(adapter.id)?.domains ?? [];
