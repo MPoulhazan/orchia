@@ -443,7 +443,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
             <li>For each registrar you connect: each domain's name, expiry date, whether it renews on its own and its renewal price, whether it is locked against transfers, DNSSEC, its nameservers, and the last check's time and error. Never the API keys</li>
           )}
           {settings.remoteStack && (
-            <li>For each provider you connect: its quotas (used, limit, when they reset), plan and renewal date, server status and CPU, disk and RAM when an SSH user is given, a Supabase project's status, size and security advisor findings, a repo's last CI result and open Dependabot alerts with Claude's exposure verdict, and when the gh token expires. Never the API keys</li>
+            <li>For each provider you connect: its quotas (used, limit, when they reset), plan and renewal date, server status and CPU, disk and RAM when an SSH user is given, a Supabase project's status, size and security advisor findings, a repo's last CI result and open Dependabot alerts with Claude's exposure verdict, when the gh token expires, Vercel's production deploys of the last week (time, state, commit and its first line, preview link) and the names and versions of a Supabase project's migrations. Never the API keys</li>
           )}
         </ul>
       </Field>

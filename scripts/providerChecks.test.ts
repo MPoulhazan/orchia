@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advisorLevel, alertLevel, cleanFact, github, hetzner, meanCpu, parseDfFree, repoOf, resend, supabase, vercel, vercelUsage, type ProviderContext } from '../server/providerChecks.ts';
+import { advisorLevel, alertLevel, cleanFact, migrationTime, supabaseMigrationFacts, vercelDeployFacts, github, hetzner, meanCpu, parseDfFree, repoOf, resend, supabase, vercel, vercelUsage, type ProviderContext } from '../server/providerChecks.ts';
 import { parseExposures } from '../server/stackDiscovery.ts';
 import type { Fetcher } from '../server/registrars.ts';
 
@@ -146,4 +146,34 @@ test('levels, repos, exposures and the cleaning of facts', () => {
   const cleaned = cleanFact({ provider: 'x', match: ['a'], fallback: false, key: '../bad', type: 'finding', level: 'watch', source: 's', ttlSeconds: 1, data: { title: `leaked ${TOKEN}`, category: 'security' } });
   assert.equal(cleaned.key, 'fact');
   assert.ok(!JSON.stringify(cleaned).includes(TOKEN));
+});
+
+test('Stack lot 10: Vercel deploys and Supabase migrations as changes for the time line', async () => {
+  const sha = 'abc1234def5678abc1234def5678abc1234def56';
+  const f = fetcher([
+    [/\/v2\/user/, { user: { plan: 'hobby' } }],
+    [/\/v6\/deployments/, { deployments: [
+      { uid: 'dpl_8f3a1c9', name: 'lilaos-web', projectId: 'prj_web', url: 'lilaos-web-x.vercel.app', created: NOW - 3_600_000, readyState: 'READY', meta: { githubCommitSha: sha, githubCommitMessage: 'Add the PDF export\n\nLong body' } },
+      { uid: 'dpl_2', name: 'lilaos-web', created: NOW - 60_000, state: 'ERROR', meta: {} },
+      { uid: 'bad uid!', created: NOW },
+      { uid: 'dpl_3', name: 'x', url: 'javascript:alert(1)' },
+    ] }],
+  ]);
+  const facts = await vercel.check({ token: 't' }, ctx({ fetcher: f }));
+  const deploys = facts.filter((x) => x.type === 'change');
+  assert.equal(deploys.length, 2, 'no uid or no date: skipped');
+  assert.deepEqual(deploys[0].match, ['prj_web', 'lilaos-web']);
+  assert.deepEqual(deploys[0].data, { what: 'deploy', ref: 'abc1234', title: 'Add the PDF export', commit: sha, at: NOW - 3_600_000, url: 'https://lilaos-web-x.vercel.app', state: 'READY' });
+  assert.equal(deploys[1].data.ref, '2', 'no commit: the deploy id');
+  assert.equal(deploys[1].data.state, 'ERROR');
+  assert.ok(f.calls.some((u) => u.includes('/v6/deployments?target=production')));
+  assert.equal(vercelDeployFacts([{ uid: 'dpl_4', created: 1, url: 'evil.com/path?x' }])[0].data.url, null, 'only a bare host becomes a link');
+
+  assert.equal(migrationTime('20261126120000'), Date.UTC(2026, 10, 26, 12));
+  assert.equal(migrationTime('0042'), null);
+  const migrations = supabaseMigrationFacts(['ref1', 'lilaos'], [{ version: '20261126120000', name: 'quotes_table' }, { version: '20261120090000', name: 'init' }, { version: 'abc' }]);
+  assert.deepEqual(migrations.map((m) => m.key), ['migration:20261120090000', 'migration:20261126120000'], 'oldest first, bad versions out');
+  assert.deepEqual(migrations[1].data, { what: 'migration', ref: '20261126120000', title: 'quotes_table', at: Date.UTC(2026, 10, 26, 12) });
+  assert.equal(supabaseMigrationFacts([], { message: 'no' }).length, 0);
+  assert.equal(String(cleanFact({ ...deploys[0], data: { ...deploys[0].data, title: 'x'.repeat(400) } }).data.title).length, 200);
 });

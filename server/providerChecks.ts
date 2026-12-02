@@ -19,7 +19,7 @@ import type { Fetcher, RegistrarField } from './registrars.ts';
 
 export type ProviderCapability =
   | 'plan' | 'renewal' | 'bandwidth' | 'invocations' | 'databaseSize' | 'securityAdvisors' | 'pauseRisk'
-  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota' | 'cost';
+  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota' | 'cost' | 'deploys' | 'migrations';
 
 export interface ProviderFact {
   provider: string;
@@ -28,7 +28,7 @@ export interface ProviderFact {
   /** No component matches those ids: put it on the provider's components anyway (an account-wide fact). */
   fallback: boolean;
   key: string;
-  type: 'status' | 'quota' | 'expiry' | 'finding' | 'cost';
+  type: 'status' | 'quota' | 'expiry' | 'finding' | 'cost' | 'change';
   level: 'ok' | 'info' | 'watch' | 'act';
   data: Record<string, unknown>;
   source: string;
@@ -123,7 +123,7 @@ export function vercelUsage(ndjson: string): { bandwidthGB: number; invocations:
 export const vercel: ProviderAdapter = {
   id: 'vercel',
   name: 'Vercel',
-  capabilities: ['plan', 'renewal', 'bandwidth', 'invocations', 'cost'],
+  capabilities: ['plan', 'renewal', 'bandwidth', 'invocations', 'cost', 'deploys'],
   fields: [
     { key: 'token', label: 'Access token', secret: true, help: 'Vercel › Account Settings › Tokens. Scope it to the team; billing reads need a role that can see usage.' },
     { key: 'teamId', label: 'Team ID (optional)', secret: false, help: 'Team Settings › General. Empty: your personal account.' },
@@ -160,9 +160,37 @@ export const vercel: ProviderAdapter = {
     } catch {
       // The plan is still worth sending.
     }
+
+    // Production deploys of the last week, for the Stack's time line (lot 10).
+    try {
+      const since = ctx.now - 8 * DAY_MS;
+      const list = await getJson(ctx.fetcher, `https://api.vercel.com/v6/deployments?target=production&limit=50&since=${since}${teamId ? `&teamId=${encodeURIComponent(teamId)}` : ''}`, token, 'Vercel');
+      facts.push(...vercelDeployFacts(list?.deployments ?? []));
+    } catch {
+      // No deploys this time: the rest stands.
+    }
     return facts;
   },
 };
+
+/** Each production deploy as a change on the Vercel project it belongs to (matched by id or name). */
+export function vercelDeployFacts(deployments: any[]): ProviderFact[] {
+  const out: ProviderFact[] = [];
+  for (const d of deployments.slice(0, 50)) {
+    const uid = String(d?.uid ?? d?.id ?? '');
+    const at = Number(d?.created ?? d?.createdAt);
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(uid) || !Number.isFinite(at) || at <= 0) continue;
+    const sha = typeof d?.meta?.githubCommitSha === 'string' && /^[0-9a-f]{7,40}$/i.test(d.meta.githubCommitSha) ? d.meta.githubCommitSha.toLowerCase() : null;
+    const message = typeof d?.meta?.githubCommitMessage === 'string' ? d.meta.githubCommitMessage.split('\n')[0].slice(0, 200) : null;
+    const host = typeof d?.url === 'string' && /^[a-z0-9.-]+$/i.test(d.url) ? `https://${d.url}` : null;
+    out.push(fact({
+      provider: 'vercel', match: [d?.projectId, d?.name].filter((v): v is string => typeof v === 'string' && v.length > 0),
+      key: `deploy:${uid}`, type: 'change', level: 'info', source: 'Vercel deployments', ttlSeconds: 24 * HOUR,
+      data: { what: 'deploy', ref: sha ? sha.slice(0, 7) : uid.replace(/^dpl_/, '').slice(0, 7), title: message, commit: sha, at, url: host, state: String(d?.readyState ?? d?.state ?? '').toUpperCase() || null },
+    }));
+  }
+  return out;
+}
 
 // ── Supabase ──────────────────────────────────────────────────
 
@@ -180,7 +208,7 @@ export function advisorLevel(level: string): ProviderFact['level'] {
 export const supabase: ProviderAdapter = {
   id: 'supabase',
   name: 'Supabase',
-  capabilities: ['plan', 'databaseSize', 'securityAdvisors', 'pauseRisk', 'cost'],
+  capabilities: ['plan', 'databaseSize', 'securityAdvisors', 'pauseRisk', 'cost', 'migrations'],
   fields: [{ key: 'token', label: 'Personal access token', secret: true, help: 'supabase.com › Account › Access Tokens. Used to read projects, advisors and the database size.' }],
   async check(creds, ctx) {
     const token = creds.token?.trim();
@@ -247,6 +275,13 @@ export const supabase: ProviderAdapter = {
       } catch {
         /* advisors are experimental: no findings this time */
       }
+
+      // The migrations applied, for the Stack's time line (lot 10).
+      try {
+        facts.push(...supabaseMigrationFacts(match, await api(`/v1/projects/${ref}/database/migrations`)));
+      } catch {
+        /* no migration history (not made with the CLI): nothing on the time line */
+      }
     }
     // One plan per organisation, shared by its projects: the cloud splits it between them.
     const byOrg = new Map<string, string[]>();
@@ -263,6 +298,31 @@ export const supabase: ProviderAdapter = {
     return facts;
   },
 };
+
+/** A migration version (YYYYMMDDHHMMSS, UTC) as a time, or null. */
+export function migrationTime(version: string): number | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(version);
+  if (!m) return null;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+/**
+ * The last 30 migrations of a project as changes. Supabase keeps when a migration was written (its
+ * version), not when it ran: the cloud dates one first seen after the previous check by that check.
+ */
+export function supabaseMigrationFacts(match: string[], migrations: any): ProviderFact[] {
+  const list: any[] = Array.isArray(migrations) ? migrations : [];
+  return list
+    .map((m) => ({ version: String(m?.version ?? ''), name: typeof m?.name === 'string' ? m.name.slice(0, 200) : null }))
+    .filter((m) => migrationTime(m.version) !== null)
+    .sort((a, b) => a.version.localeCompare(b.version))
+    .slice(-30)
+    .map((m) => fact({
+      provider: 'supabase', match, key: `migration:${m.version}`, type: 'change', level: 'info', source: 'Supabase migrations', ttlSeconds: 24 * HOUR,
+      data: { what: 'migration', ref: m.version, title: m.name, at: migrationTime(m.version)! },
+    }));
+}
 
 // ── Hetzner ───────────────────────────────────────────────────
 
@@ -565,7 +625,7 @@ const KEY = /^[A-Za-z0-9][A-Za-z0-9:._/@-]*$/;
 export function cleanFact(f: ProviderFact): ProviderFact {
   const clip = (v: unknown, max: number) => (typeof v === 'string' ? redactSecrets(v).slice(0, max) : v);
   const data: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(f.data)) if (v !== undefined) data[k] = k === 'detail' ? clip(v, f.type === 'status' ? 300 : 600) : k === 'title' ? clip(v, 300) : k === 'metric' ? clip(v, 80) : k === 'unit' ? clip(v, 20) : clip(v, 120);
+  for (const [k, v] of Object.entries(f.data)) if (v !== undefined) data[k] = k === 'detail' ? clip(v, f.type === 'status' ? 300 : 600) : k === 'title' ? clip(v, f.type === 'change' ? 200 : 300) : k === 'url' ? clip(v, 300) : k === 'metric' ? clip(v, 80) : k === 'unit' ? clip(v, 20) : clip(v, 120);
   return { ...f, key: KEY.test(f.key) ? f.key.slice(0, 200) : 'fact', match: f.match.map((m) => String(m).slice(0, 300)).slice(0, 5), source: String(f.source).slice(0, 120), data };
 }
 
