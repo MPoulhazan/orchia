@@ -381,6 +381,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
         </Field>
       )}
       {paired && settings.remoteStack && <RegistrarsField />}
+      {paired && settings.remoteStack && <ProvidersField />}
       <Field
         label="What is sent"
         description={
@@ -441,6 +442,9 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           {settings.remoteStack && (
             <li>For each registrar you connect: each domain's name, expiry date, whether it renews on its own and its renewal price, whether it is locked against transfers, DNSSEC, its nameservers, and the last check's time and error. Never the API keys</li>
           )}
+          {settings.remoteStack && (
+            <li>For each provider you connect: its quotas (used, limit, when they reset), plan and renewal date, server status and CPU, disk and RAM when an SSH user is given, a Supabase project's status, size and security advisor findings, a repo's last CI result and open Dependabot alerts with Claude's exposure verdict, and when the gh token expires. Never the API keys</li>
+          )}
         </ul>
       </Field>
     </section>
@@ -452,6 +456,47 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
  * credentials kept on this computer. Saving checks them at once and says what came back.
  */
 function RegistrarsField() {
+  return (
+    <AdapterField
+      label="Registrars"
+      description="Lets Orchia Cloud's Renewals & domains tab show when each domain expires, whether it renews on its own and for how much, whether it is locked against transfers, DNSSEC and who serves its DNS. Read-only API access: the keys stay on this computer, checked every 12 hours, and only those facts are sent."
+      load={api.registrars}
+      save={api.setRegistrar}
+      remove={api.removeRegistrar}
+      refresh={api.refreshRegistrars}
+      count={(r) => `${r.domains ?? 0} domain${r.domains === 1 ? '' : 's'}`}
+    />
+  );
+}
+
+/**
+ * Providers for the Stack's quotas, renewals and security (Stack lot 6): Vercel, Supabase, Hetzner,
+ * Resend with read-only keys kept here, and GitHub through the gh login on this computer.
+ */
+function ProvidersField() {
+  return (
+    <AdapterField
+      label="Providers"
+      description="Lets Orchia Cloud's Stack page show quotas and when they run out (Vercel bandwidth and invocations, Supabase database size, Hetzner disk and RAM, Resend emails), plan renewals, server status and CPU, Supabase security advisors and the risk of a free project pausing, GitHub CI, Dependabot alerts ranked by Claude's exposure verdicts, and when the gh token expires. Read only, checked every hour; the keys stay on this computer and only those facts are sent."
+      load={api.providers}
+      save={api.setProvider}
+      remove={api.removeProvider}
+      refresh={api.refreshProviders}
+      count={(r) => `${r.count ?? 0} fact${r.count === 1 ? '' : 's'}`}
+    />
+  );
+}
+
+/** Read-only connections to a set of adapters, each with its fields: connect, change, remove, check now. */
+function AdapterField(props: {
+  label: string;
+  description: string;
+  load: () => Promise<RegistrarInfo[]>;
+  save: (id: string, values: Record<string, string>) => Promise<RegistrarInfo[]>;
+  remove: (id: string) => Promise<RegistrarInfo[]>;
+  refresh: () => Promise<RegistrarInfo[]>;
+  count: (r: RegistrarInfo) => string;
+}) {
   const [list, setList] = useState<RegistrarInfo[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -459,7 +504,7 @@ function RegistrarsField() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.registrars().then(setList).catch((err) => setError((err as Error).message));
+    props.load().then(setList).catch((err) => setError((err as Error).message));
   }, []);
 
   async function run(action: () => Promise<RegistrarInfo[]>) {
@@ -481,10 +526,7 @@ function RegistrarsField() {
   };
 
   return (
-    <Field
-      label="Registrars"
-      description="Lets Orchia Cloud's Renewals & domains tab show when each domain expires, whether it renews on its own and for how much, whether it is locked against transfers, DNSSEC and who serves its DNS. Read-only API access: the keys stay on this computer, checked every 12 hours, and only those facts are sent."
-    >
+    <Field label={props.label} description={props.description}>
       <div className="registrars">
         {list?.map((r) => (
           <div key={r.id} className="registrar">
@@ -496,7 +538,7 @@ function RegistrarsField() {
                   : r.state === 'error'
                     ? `Error: ${r.error}`
                     : r.state === 'connected'
-                      ? `${r.domains} domain${r.domains === 1 ? '' : 's'}${r.checkedAt ? `, checked ${new Date(r.checkedAt).toLocaleString()}` : ''}`
+                      ? `${props.count(r)}${r.checkedAt ? `, checked ${new Date(r.checkedAt).toLocaleString()}` : ''}`
                       : 'Checking…'}
               </span>
               {open !== r.id && (
@@ -505,7 +547,7 @@ function RegistrarsField() {
                 </button>
               )}
               {open !== r.id && r.configured && (
-                <button className="option" disabled={busy} onClick={() => run(() => api.removeRegistrar(r.id))}>
+                <button className="option" disabled={busy} onClick={() => run(() => props.remove(r.id))}>
                   Remove
                 </button>
               )}
@@ -515,7 +557,7 @@ function RegistrarsField() {
                 className="registrar-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  run(() => api.setRegistrar(r.id, values));
+                  run(() => props.save(r.id, values));
                 }}
               >
                 {r.fields.map((f) => (
@@ -545,7 +587,7 @@ function RegistrarsField() {
           </div>
         ))}
         {list?.some((r) => r.configured) && (
-          <button className="option" disabled={busy} onClick={() => run(api.refreshRegistrars)}>
+          <button className="option" disabled={busy} onClick={() => run(props.refresh)}>
             Check now
           </button>
         )}

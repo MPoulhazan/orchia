@@ -5,6 +5,7 @@ import { WebSocket } from 'ws';
 import type { Triage } from './triage.ts';
 import type { RemoteStack } from './stackDiscovery.ts';
 import type { RemoteRegistrar } from './registrars.ts';
+import type { RemoteProviderCheck } from './providerChecks.ts';
 
 // Optional link to an Orchia Cloud account. Off until the user turns it on in Settings; pairing
 // works like `gh auth login`: Orchia shows a code, the user approves it in the browser.
@@ -225,6 +226,8 @@ export interface CloudHooks {
   stackRescan: (project: string) => string | null;
   /** The registrars' last checks (domains, renewals, locks); null while "Stack on Orchia Cloud" is off. */
   registrars: () => RemoteRegistrar[] | null;
+  /** The providers' last checks (quotas, renewals, security); null while "Stack on Orchia Cloud" is off. */
+  providers: () => RemoteProviderCheck[] | null;
 }
 
 export class CloudLink {
@@ -242,6 +245,7 @@ export class CloudLink {
   private sentUsage: string | null = null;
   private sentStack: string | null = null;
   private sentRegistrars: string | null = null;
+  private sentProviders: string | null = null;
   /** Lot results not sent yet: an event, unlike the rest, so one that ends offline waits here. */
   private lotOutbox: RemoteLotResult[] = [];
 
@@ -311,6 +315,12 @@ export class CloudLink {
     if (registrarsJson !== this.sentRegistrars) {
       this.sentRegistrars = registrarsJson;
       ws.send(JSON.stringify({ type: 'registrars', items: registrars }));
+    }
+    const providers = this.hooks.providers();
+    const providersJson = JSON.stringify(providers);
+    if (providersJson !== this.sentProviders) {
+      this.sentProviders = providersJson;
+      ws.send(JSON.stringify({ type: 'provider-checks', items: providers }));
     }
   }
 
@@ -421,6 +431,7 @@ export class CloudLink {
         this.sentUsage = null;
         this.sentStack = null;
         this.sentRegistrars = null;
+        this.sentProviders = null;
         this.set({ state: 'connected', url: saved.url, name: saved.name });
         this.report();
         this.flushLots();

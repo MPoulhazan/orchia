@@ -61,6 +61,7 @@ import { catalogSkills, suggestionsWithStars, suggestSkills } from './skillCatal
 import { copySkill,installPlugin, newSkillPrompt, pluginCatalog, projectSkills, setEnabled, skillsElsewhere } from './skills.ts';
 import { StackInventories, discoveryPrompt, type RemoteStack } from './stackDiscovery.ts';
 import { RegistrarStore, type RemoteRegistrar } from './registrars.ts';
+import { ProviderStore, type RemoteProviderCheck } from './providerChecks.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.ORCHIA_PORT ?? 4317);
@@ -85,7 +86,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan, registrars: remoteRegistrars });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan, registrars: remoteRegistrars, providers: remoteProviders });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -435,6 +436,22 @@ setImmediate(refreshRegistrars);
 function remoteRegistrars(): RemoteRegistrar[] | null {
   if (!settings.get().remoteStack) return null;
   return registrarStore.report();
+}
+
+// Providers (Stack lot 6): quotas, renewals and security, read only, keys kept on this computer.
+const providerStore = new ProviderStore(CONFIG_DIR, () => broadcast(), () => ({
+  components: stackInventories.get().flatMap((s) => s.components),
+  exposures: stackInventories.exposures(),
+}));
+const refreshProviders = () => {
+  if (settings.get().remoteStack) providerStore.refresh().catch((err) => console.error('Could not check the providers:', err));
+};
+setInterval(refreshProviders, 10 * 60 * 1000).unref();
+setTimeout(refreshProviders, 30 * 1000).unref();
+
+function remoteProviders(): RemoteProviderCheck[] | null {
+  if (!settings.get().remoteStack) return null;
+  return providerStore.report();
 }
 
 /** "Rescan with Claude" from the cloud: a discovery session in the project, by its name. */
@@ -1199,6 +1216,7 @@ const routes: [string, RegExp, Handler][] = [
       if ('remoteStack' in patch) {
         refreshStack();
         refreshRegistrars();
+        refreshProviders();
       }
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
@@ -1235,6 +1253,25 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/registrars\/refresh$/, async () => {
     await registrarStore.refresh(true);
     return registrarStore.list();
+  }],
+  // Providers for the Stack's quotas, renewals and security (Stack lot 6), the same shape as registrars.
+  ['GET', /^\/api\/providers$/, () => providerStore.list()],
+  ['PUT', /^\/api\/providers\/([\w-]+)$/, async (req, _url, [id]) => {
+    const body = await readJson(req);
+    try {
+      await providerStore.set(id, body && typeof body === 'object' ? body : {});
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+    return providerStore.list();
+  }],
+  ['DELETE', /^\/api\/providers\/([\w-]+)$/, (_req, _url, [id]) => {
+    providerStore.remove(id);
+    return providerStore.list();
+  }],
+  ['POST', /^\/api\/providers\/refresh$/, async () => {
+    await providerStore.refresh(true);
+    return providerStore.list();
   }],
   ['DELETE', /^\/api\/cloud$/, async () => {
     await cloud.disconnect();

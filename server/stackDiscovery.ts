@@ -108,6 +108,22 @@ export function cleanInventory(raw: unknown, project: string, discoveredAt: numb
   return { project: text(project, 100) ?? 'project', discoveredAt: Math.round(discoveredAt), components, dependencies };
 }
 
+export type Exposure = 'public' | 'internal' | 'dev' | 'unused';
+const EXPOSURES: Exposure[] = ['public', 'internal', 'dev', 'unused'];
+
+/** Claude's ranking of the open Dependabot alerts (Stack lot 6), by GHSA id. Kept on this computer. */
+export function parseExposures(raw: unknown): Map<string, { exposure: Exposure; why: string }> {
+  const out = new Map<string, { exposure: Exposure; why: string }>();
+  const alerts = (raw as { alerts?: unknown } | null)?.alerts;
+  if (!Array.isArray(alerts)) return out;
+  for (const a of alerts.slice(0, 200) as any[]) {
+    const ghsa = typeof a?.ghsa === 'string' ? a.ghsa.trim() : '';
+    if (!/^GHSA(-[a-z0-9]{4}){3}$/i.test(ghsa) || !EXPOSURES.includes(a.exposure)) continue;
+    out.set(ghsa, { exposure: a.exposure, why: text(a.why, 160) ?? '' });
+  }
+  return out;
+}
+
 /** The prompt of a discovery session. Claude only reads and writes the one file. */
 export function discoveryPrompt(): string {
   return [
@@ -130,24 +146,32 @@ export function discoveryPrompt(): string {
     '   - Include the domain(s) the project is served on (kind "domain", externalId the domain), the repo and its CI, and every third-party service the code calls (email, payments, AI, monitoring).',
     '   - dependencies: "from depends on to", following requests (web → API → database, API → email).',
     '   - Never write a secret, a key, a password or a variable\'s value anywhere in the file.',
-    '4. End with a short list of what you found, and what you could not confirm.',
+    '4. If the repo is on GitHub and `gh` works here, list its open Dependabot alerts (gh api "repos/OWNER/REPO/dependabot/alerts?state=open&per_page=100") and rank each one by its real exposure, reading how the vulnerable package is used in the code. Add them to the same file as "alerts": [ { "ghsa": "GHSA-…", "exposure": "public" | "internal" | "dev" | "unused", "why": "one short line" } ]. public: reachable from the internet in production; internal: in production but only behind auth or on a private network; dev: build, test or tooling only; unused: installed but never imported. When unsure, say public.',
+    '5. End with a short list of what you found, and what you could not confirm.',
   ].join('\n');
 }
 
 /** The inventories of the projects, read from their `.orchia/stack.json`, cached by modification time. */
 export class StackInventories {
-  private cache = new Map<string, { mtimeMs: number; stack: RemoteStack | null }>();
+  private cache = new Map<string, { mtimeMs: number; stack: RemoteStack | null; exposures: ReturnType<typeof parseExposures> }>();
   private list: RemoteStack[] = [];
+  private ranked = new Map<string, { exposure: Exposure; why: string }>();
 
   /** The last inventories read, one per project that has the file. */
   get(): RemoteStack[] {
     return this.list;
   }
 
+  /** Claude's ranking of the Dependabot alerts across the projects, by GHSA id (Stack lot 6). */
+  exposures(): Map<string, { exposure: Exposure; why: string }> {
+    return this.ranked;
+  }
+
   /** Reads the files again where they changed; returns true when the list changed. */
   async refresh(projects: { name: string; path: string }[]): Promise<boolean> {
     const next: RemoteStack[] = [];
-    const cache = new Map<string, { mtimeMs: number; stack: RemoteStack | null }>();
+    const ranked = new Map<string, { exposure: Exposure; why: string }>();
+    const cache = new Map<string, { mtimeMs: number; stack: RemoteStack | null; exposures: ReturnType<typeof parseExposures> }>();
     for (const p of projects) {
       const file = join(p.path, STACK_FILE);
       const id = `${p.path}\n${p.name}`;
@@ -160,17 +184,22 @@ export class StackInventories {
       let entry = this.cache.get(id);
       if (!entry || entry.mtimeMs !== mtimeMs) {
         let stack: RemoteStack | null = null;
+        let exposures = new Map<string, { exposure: Exposure; why: string }>();
         try {
-          stack = cleanInventory(JSON.parse(await readFile(file, 'utf8')), p.name, mtimeMs);
+          const raw = JSON.parse(await readFile(file, 'utf8'));
+          stack = cleanInventory(raw, p.name, mtimeMs);
+          exposures = parseExposures(raw);
         } catch {
           stack = null; // being written, or not JSON: kept out until it is
         }
-        entry = { mtimeMs, stack };
+        entry = { mtimeMs, stack, exposures };
       }
       cache.set(id, entry);
       if (entry.stack) next.push(entry.stack);
+      for (const [ghsa, v] of entry.exposures) ranked.set(ghsa, v);
     }
     this.cache = cache;
+    this.ranked = ranked;
     const changed = JSON.stringify(next) !== JSON.stringify(this.list);
     this.list = next;
     return changed;

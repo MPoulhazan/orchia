@@ -275,7 +275,9 @@ export interface RegistrarInfo {
   state: 'connected' | 'error' | null;
   error: string | null;
   checkedAt: number | null;
-  domains: number;
+  /** Registrars: how many domains; providers: how many facts. */
+  domains?: number;
+  count?: number;
 }
 
 /** The optional link to an Orchia Cloud account (server/cloud.ts). */
@@ -604,6 +606,10 @@ export const api = {
   setRegistrar: (id: string, values: Record<string, string>) => request<RegistrarInfo[]>(`/api/registrars/${id}`, 'PUT', values),
   removeRegistrar: (id: string) => request<RegistrarInfo[]>(`/api/registrars/${id}`, 'DELETE'),
   refreshRegistrars: () => request<RegistrarInfo[]>('/api/registrars/refresh', 'POST'),
+  providers: () => request<RegistrarInfo[]>('/api/providers'),
+  setProvider: (id: string, values: Record<string, string>) => request<RegistrarInfo[]>(`/api/providers/${id}`, 'PUT', values),
+  removeProvider: (id: string) => request<RegistrarInfo[]>(`/api/providers/${id}`, 'DELETE'),
+  refreshProviders: () => request<RegistrarInfo[]>('/api/providers/refresh', 'POST'),
 
   suggestions: () => request<Suggestion[]>('/api/suggestions'),
   /** No path: home folder. Empty path: drive list. */
