@@ -19,7 +19,7 @@ import type { Fetcher, RegistrarField } from './registrars.ts';
 
 export type ProviderCapability =
   | 'plan' | 'renewal' | 'bandwidth' | 'invocations' | 'databaseSize' | 'securityAdvisors' | 'pauseRisk'
-  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota';
+  | 'cpu' | 'ram' | 'disk' | 'serverStatus' | 'dependabot' | 'ci' | 'tokenExpiry' | 'emailQuota' | 'cost';
 
 export interface ProviderFact {
   provider: string;
@@ -28,7 +28,7 @@ export interface ProviderFact {
   /** No component matches those ids: put it on the provider's components anyway (an account-wide fact). */
   fallback: boolean;
   key: string;
-  type: 'status' | 'quota' | 'expiry' | 'finding';
+  type: 'status' | 'quota' | 'expiry' | 'finding' | 'cost';
   level: 'ok' | 'info' | 'watch' | 'act';
   data: Record<string, unknown>;
   source: string;
@@ -91,11 +91,13 @@ export const VERCEL_INCLUDED: Record<string, { bandwidthGB: number; invocations:
   pro: { bandwidthGB: 1000, invocations: 1_000_000 },
 };
 
-/** Bandwidth (GB) and invocations used, from FOCUS billing rows (newline-delimited JSON). */
-export function vercelUsage(ndjson: string): { bandwidthGB: number; invocations: number; rows: number } {
+/** Bandwidth (GB), invocations and what was billed so far, from FOCUS billing rows (newline-delimited JSON). */
+export function vercelUsage(ndjson: string): { bandwidthGB: number; invocations: number; rows: number; billed: number; currency: string } {
   let bandwidthGB = 0;
   let invocations = 0;
   let rows = 0;
+  let billed = 0;
+  let currency = 'USD';
   for (const line of ndjson.split('\n')) {
     if (!line.trim()) continue;
     let r: any;
@@ -105,6 +107,9 @@ export function vercelUsage(ndjson: string): { bandwidthGB: number; invocations:
       continue;
     }
     rows++;
+    const cost = Number(r.BilledCost ?? 0);
+    if (Number.isFinite(cost)) billed += cost;
+    if (typeof r.BillingCurrency === 'string' && /^[A-Z]{3}$/.test(r.BillingCurrency)) currency = r.BillingCurrency;
     const service = String(r.ServiceName ?? r.ChargeDescription ?? '').toLowerCase();
     const qty = Number(r.ConsumedQuantity ?? 0);
     const unit = String(r.ConsumedUnit ?? '').toLowerCase();
@@ -112,13 +117,13 @@ export function vercelUsage(ndjson: string): { bandwidthGB: number; invocations:
     if (/data transfer|bandwidth/.test(service)) bandwidthGB += unit.includes('tb') ? qty * 1000 : unit.includes('mb') ? qty / 1000 : unit === 'bytes' || unit === 'b' ? qty / 1e9 : qty;
     else if (/invocation/.test(service)) invocations += qty;
   }
-  return { bandwidthGB, invocations, rows };
+  return { bandwidthGB, invocations, rows, billed: Math.round(billed * 100) / 100, currency };
 }
 
 export const vercel: ProviderAdapter = {
   id: 'vercel',
   name: 'Vercel',
-  capabilities: ['plan', 'renewal', 'bandwidth', 'invocations'],
+  capabilities: ['plan', 'renewal', 'bandwidth', 'invocations', 'cost'],
   fields: [
     { key: 'token', label: 'Access token', secret: true, help: 'Vercel › Account Settings › Tokens. Scope it to the team; billing reads need a role that can see usage.' },
     { key: 'teamId', label: 'Team ID (optional)', secret: false, help: 'Team Settings › General. Empty: your personal account.' },
@@ -145,6 +150,10 @@ export const vercel: ProviderAdapter = {
         if (usage.rows > 0) {
           const resetsAt = periodEnd ?? undefined;
           facts.push(fact({ provider: 'vercel', match: [], fallback: true, key: 'quota:bandwidth', type: 'quota', level: 'ok', source: 'Vercel billing API', data: { metric: 'Bandwidth', used: Math.round(usage.bandwidthGB * 10) / 10, limit: included.bandwidthGB, unit: 'GB', period: 'month', resetsAt } }));
+          // What this cycle cost so far, and where it lands at this pace.
+          const elapsed = Math.max(1, ctx.now - periodStart);
+          const length = (periodEnd ?? periodStart + 30 * DAY_MS) - periodStart;
+          facts.push(fact({ provider: 'vercel', match: [], fallback: true, key: 'cost:vercel', type: 'cost', level: 'info', source: 'Vercel billing API', data: { amount: usage.billed, currency: usage.currency, period: 'month', forecast: Math.round((usage.billed * length) / elapsed * 100) / 100 } }));
           facts.push(fact({ provider: 'vercel', match: [], fallback: true, key: 'quota:invocations', type: 'quota', level: 'ok', source: 'Vercel billing API', data: { metric: 'Function invocations', used: Math.round(usage.invocations), limit: included.invocations, unit: 'calls', period: 'month', resetsAt } }));
         }
       }
@@ -157,6 +166,9 @@ export const vercel: ProviderAdapter = {
 
 // ── Supabase ──────────────────────────────────────────────────
 
+/** The organisation's plan, per month in USD, as Supabase publishes it (compute add-ons and usage are not included). */
+export const SUPABASE_PLAN_USD: Record<string, number> = { free: 0, pro: 25, team: 599 };
+
 /** Database size included per plan (bytes). */
 export const SUPABASE_DB_INCLUDED: Record<string, number> = { free: 500e6, pro: 8e9, team: 8e9 };
 
@@ -168,7 +180,7 @@ export function advisorLevel(level: string): ProviderFact['level'] {
 export const supabase: ProviderAdapter = {
   id: 'supabase',
   name: 'Supabase',
-  capabilities: ['plan', 'databaseSize', 'securityAdvisors', 'pauseRisk'],
+  capabilities: ['plan', 'databaseSize', 'securityAdvisors', 'pauseRisk', 'cost'],
   fields: [{ key: 'token', label: 'Personal access token', secret: true, help: 'supabase.com › Account › Access Tokens. Used to read projects, advisors and the database size.' }],
   async check(creds, ctx) {
     const token = creds.token?.trim();
@@ -236,6 +248,18 @@ export const supabase: ProviderAdapter = {
         /* advisors are experimental: no findings this time */
       }
     }
+    // One plan per organisation, shared by its projects: the cloud splits it between them.
+    const byOrg = new Map<string, string[]>();
+    for (const p of projects.slice(0, 30)) {
+      const org = String(p.organization_id ?? '');
+      if (org) byOrg.set(org, [...(byOrg.get(org) ?? []), String(p.id ?? p.ref), String(p.name ?? '')].filter(Boolean));
+    }
+    for (const [org, match] of byOrg) {
+      const plan = plans.get(org) ?? 'unknown';
+      const amount = SUPABASE_PLAN_USD[plan];
+      if (amount === undefined) continue;
+      facts.push(fact({ provider: 'supabase', match: match.slice(0, 5), key: `cost:supabase-org:${org.replace(/[^A-Za-z0-9:._/@-]/g, '-').slice(0, 100)}`, type: 'cost', level: 'info', source: 'Supabase plan price', ttlSeconds: 24 * HOUR, data: { amount, currency: 'USD', period: 'month' } }));
+    }
     return facts;
   },
 };
@@ -267,7 +291,7 @@ export function meanCpu(series: any, cores: number): number | null {
 export const hetzner: ProviderAdapter = {
   id: 'hetzner',
   name: 'Hetzner Cloud',
-  capabilities: ['serverStatus', 'cpu', 'ram', 'disk', 'plan'],
+  capabilities: ['serverStatus', 'cpu', 'ram', 'disk', 'plan', 'cost'],
   fields: [
     { key: 'token', label: 'API token (read only)', secret: true, help: 'Hetzner Cloud Console › your project › Security › API tokens, with Read permission.' },
     { key: 'sshUser', label: 'SSH user for disk and RAM (optional)', secret: false, help: "Hetzner's API has no disk or RAM figures. With a user here, this computer runs `df` and `free` on each server over SSH with your keys. Empty: CPU and status only." },
@@ -292,6 +316,13 @@ export const hetzner: ProviderAdapter = {
         cpu = null;
       }
       const running = s.status === 'running';
+      // Its monthly price where it runs, gross, in euros.
+      const where = s.datacenter?.location?.name;
+      const price = (s.server_type?.prices ?? []).find((p: any) => p.location === where) ?? (s.server_type?.prices ?? [])[0];
+      const monthly = Number(price?.price_monthly?.gross);
+      if (Number.isFinite(monthly) && monthly > 0) {
+        facts.push(fact({ provider: 'hetzner', match, key: `cost:server:${s.id}`, type: 'cost', level: 'info', source: 'Hetzner API', ttlSeconds: 24 * HOUR, data: { amount: Math.round(monthly * 100) / 100, currency: 'EUR', period: 'month' } }));
+      }
       facts.push(fact({
         provider: 'hetzner', match, key: 'server', type: 'status', source: 'Hetzner API',
         level: !running ? 'act' : cpu !== null && cpu > 85 ? 'watch' : 'ok',

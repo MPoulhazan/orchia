@@ -35,18 +35,22 @@ test('Resend: the monthly quota with its reset', async () => {
 
 test('Vercel: plan, renewal and usage from the billing feed', async () => {
   const ndjson = [
-    JSON.stringify({ ServiceName: 'Fast Data Transfer', ConsumedQuantity: 41.5, ConsumedUnit: 'GB' }),
+    JSON.stringify({ ServiceName: 'Fast Data Transfer', ConsumedQuantity: 41.5, ConsumedUnit: 'GB', BilledCost: 0, BillingCurrency: 'USD' }),
     JSON.stringify({ ServiceName: 'Fast Data Transfer', ConsumedQuantity: 500, ConsumedUnit: 'MB' }),
-    JSON.stringify({ ServiceName: 'Function Invocations', ConsumedQuantity: 412000, ConsumedUnit: 'Invocations' }),
+    JSON.stringify({ ServiceName: 'Function Invocations', ConsumedQuantity: 412000, ConsumedUnit: 'Invocations', BilledCost: 0 }),
+    JSON.stringify({ ServiceName: 'Pro plan', BilledCost: 20, BillingCurrency: 'USD' }),
   ].join('\n');
-  assert.deepEqual(vercelUsage(ndjson), { bandwidthGB: 42, invocations: 412000, rows: 3 });
+  assert.deepEqual(vercelUsage(ndjson), { bandwidthGB: 42, invocations: 412000, rows: 4, billed: 20, currency: 'USD' });
   const end = NOW + 13 * 86_400_000;
   const f = fetcher([
     [/\/v2\/teams\/team_1/, { id: 'team_1', billing: { plan: 'pro', period: { start: NOW - 17 * 86_400_000, end } } }],
     [/\/v1\/billing\/charges/, ndjson],
   ]);
   const facts = await vercel.check({ token: 't', teamId: 'team_1' }, ctx({ fetcher: f }));
-  assert.deepEqual(facts.map((x) => x.key), ['plan', 'plan-renewal', 'quota:bandwidth', 'quota:invocations']);
+  assert.deepEqual(facts.map((x) => x.key), ['plan', 'plan-renewal', 'quota:bandwidth', 'cost:vercel', 'quota:invocations']);
+  const cost = facts.find((x) => x.key === 'cost:vercel')!;
+  assert.equal(cost.data.amount, 20);
+  assert.equal(cost.data.forecast, 35.29, '20 in 17 days of a 30-day cycle');
   assert.equal(facts[2].data.limit, 1000);
   assert.equal(facts[2].data.resetsAt, end);
   assert.ok(f.calls.some((u) => u.includes('teamId=team_1')));
@@ -69,13 +73,15 @@ test('Supabase: status, pause risk of a free project, size and advisors', async 
   assert.equal(advisor.level, 'act');
   assert.match(String(advisor.data.title), /RLS Disabled in Public on public\.quotes/);
   assert.deepEqual(byKey['project-status'].match, ['abcd', 'mtl-events']);
+  assert.deepEqual(byKey['cost:supabase-org:org1'].data, { amount: 0, currency: 'USD', period: 'month' }, 'free plan');
+  assert.deepEqual(byKey['cost:supabase-org:org1'].match, ['abcd', 'mtl-events']);
   assert.equal(advisorLevel('WARN'), 'watch');
   assert.equal(advisorLevel('INFO'), 'info');
 });
 
 test('Hetzner: status and CPU from the API, disk and RAM over SSH', async () => {
   const f = fetcher([
-    [/\/v1\/servers\?/, { servers: [{ id: 42, name: 'cpx22', status: 'running', server_type: { name: 'cpx22', cores: 2 }, public_net: { ipv4: { ip: '203.0.113.9' } } }] }],
+    [/\/v1\/servers\?/, { servers: [{ id: 42, name: 'cpx22', status: 'running', datacenter: { location: { name: 'nbg1' } }, server_type: { name: 'cpx22', cores: 2, prices: [{ location: 'fsn1', price_monthly: { gross: '9.00' } }, { location: 'nbg1', price_monthly: { gross: '8.39' } }] }, public_net: { ipv4: { ip: '203.0.113.9' } } }] }],
     [/\/servers\/42\/metrics/, { metrics: { time_series: { cpu: { values: [[1, '60'], [2, '80']] } } } }],
   ]);
   const commands: string[][] = [];
@@ -91,6 +97,7 @@ test('Hetzner: status and CPU from the API, disk and RAM over SSH', async () => 
   assert.equal(byKey['quota:ram'].data.projectable, false);
   assert.deepEqual(commands[0].slice(0, 7), ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes']);
   assert.deepEqual(byKey.server.match, ['42', 'cpx22', '203.0.113.9']);
+  assert.deepEqual(byKey['cost:server:42'].data, { amount: 8.39, currency: 'EUR', period: 'month' }, 'the price where it runs');
 
   const noSsh = await hetzner.check({ token: 'h', sshUser: 'root; rm -rf /' }, ctx({ fetcher: f, run }));
   assert.equal(noSsh.some((x) => x.key === 'quota:disk'), false, 'a strange SSH user is never run');
