@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import type { Triage } from './triage.ts';
 import type { RemoteStack } from './stackDiscovery.ts';
+import type { RemoteRegistrar } from './registrars.ts';
 
 // Optional link to an Orchia Cloud account. Off until the user turns it on in Settings; pairing
 // works like `gh auth login`: Orchia shows a code, the user approves it in the browser.
@@ -222,6 +223,8 @@ export interface CloudHooks {
   stack: () => RemoteStack[] | null;
   /** Starts Claude's stack discovery in a project, by its name; returns why it was refused, or null once started. */
   stackRescan: (project: string) => string | null;
+  /** The registrars' last checks (domains, renewals, locks); null while "Stack on Orchia Cloud" is off. */
+  registrars: () => RemoteRegistrar[] | null;
 }
 
 export class CloudLink {
@@ -238,6 +241,7 @@ export class CloudLink {
   private sentSessions: string | null = null;
   private sentUsage: string | null = null;
   private sentStack: string | null = null;
+  private sentRegistrars: string | null = null;
   /** Lot results not sent yet: an event, unlike the rest, so one that ends offline waits here. */
   private lotOutbox: RemoteLotResult[] = [];
 
@@ -301,6 +305,12 @@ export class CloudLink {
     if (stackJson !== this.sentStack) {
       this.sentStack = stackJson;
       ws.send(JSON.stringify({ type: 'stack', items: stack }));
+    }
+    const registrars = this.hooks.registrars();
+    const registrarsJson = JSON.stringify(registrars);
+    if (registrarsJson !== this.sentRegistrars) {
+      this.sentRegistrars = registrarsJson;
+      ws.send(JSON.stringify({ type: 'registrars', items: registrars }));
     }
   }
 
@@ -410,6 +420,7 @@ export class CloudLink {
         this.sentSessions = null;
         this.sentUsage = null;
         this.sentStack = null;
+        this.sentRegistrars = null;
         this.set({ state: 'connected', url: saved.url, name: saved.name });
         this.report();
         this.flushLots();

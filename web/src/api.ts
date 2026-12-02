@@ -265,6 +265,19 @@ export interface Settings {
   remoteStartRuns: boolean;
 }
 
+/** A registrar as Settings shows it (server/registrars.ts): secrets come back as "••••". */
+export interface RegistrarInfo {
+  id: string;
+  name: string;
+  capabilities: string[];
+  fields: { key: string; label: string; secret: boolean; help: string; value: string }[];
+  configured: boolean;
+  state: 'connected' | 'error' | null;
+  error: string | null;
+  checkedAt: number | null;
+  domains: number;
+}
+
 /** The optional link to an Orchia Cloud account (server/cloud.ts). */
 export type CloudStatus =
   | { state: 'off'; url: string; note: string | null }
@@ -587,6 +600,10 @@ export const api = {
   pairCloud: () => request<CloudStatus>('/api/cloud/pair', 'POST'),
   cancelCloudPairing: () => request<CloudStatus>('/api/cloud/cancel', 'POST'),
   disconnectCloud: () => request<CloudStatus>('/api/cloud', 'DELETE'),
+  registrars: () => request<RegistrarInfo[]>('/api/registrars'),
+  setRegistrar: (id: string, values: Record<string, string>) => request<RegistrarInfo[]>(`/api/registrars/${id}`, 'PUT', values),
+  removeRegistrar: (id: string) => request<RegistrarInfo[]>(`/api/registrars/${id}`, 'DELETE'),
+  refreshRegistrars: () => request<RegistrarInfo[]>('/api/registrars/refresh', 'POST'),
 
   suggestions: () => request<Suggestion[]>('/api/suggestions'),
   /** No path: home folder. Empty path: drive list. */

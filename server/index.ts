@@ -60,6 +60,7 @@ import { configFrom, type McpServerConfig } from './mcpSource.ts';
 import { catalogSkills, suggestionsWithStars, suggestSkills } from './skillCatalog.ts';
 import { copySkill,installPlugin, newSkillPrompt, pluginCatalog, projectSkills, setEnabled, skillsElsewhere } from './skills.ts';
 import { StackInventories, discoveryPrompt, type RemoteStack } from './stackDiscovery.ts';
+import { RegistrarStore, type RemoteRegistrar } from './registrars.ts';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.ORCHIA_PORT ?? 4317);
@@ -84,7 +85,7 @@ const pullRequestsLater = new LaterStore(join(CONFIG_DIR, 'pull-requests-later.j
 Session.port = PORT;
 Session.compactAt = () =>(settings.get().compactBetweenTasks ? COMPACT_AT : null);
 startPasteCleanup();
-const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan });
+const cloud = new CloudLink(CONFIG_DIR, { onChange: () => broadcast(), needs: remoteNeeds, security: remoteSecurity, sessions: remoteSessions, usage: remoteUsage, diet: remoteDiet, fix: remoteFix, runNext: remoteRunNext, startRun: remoteStartRun, pause: remotePause, stack: remoteStack, stackRescan: remoteStackRescan, registrars: remoteRegistrars });
 
 // ---- Needs you on your phone (Orchia Cloud) ---------------------------------
 
@@ -421,6 +422,19 @@ setImmediate(refreshStack);
 function remoteStack(): RemoteStack[] | null {
   if (!settings.get().remoteStack) return null;
   return stackInventories.get();
+}
+
+// Registrars (Stack lot 5): read-only checks of the domains, with credentials kept on this computer.
+const registrarStore = new RegistrarStore(CONFIG_DIR, () => broadcast());
+const refreshRegistrars = () => {
+  if (settings.get().remoteStack) registrarStore.refresh().catch((err) => console.error('Could not check the registrars:', err));
+};
+setInterval(refreshRegistrars, 60 * 60 * 1000).unref();
+setImmediate(refreshRegistrars);
+
+function remoteRegistrars(): RemoteRegistrar[] | null {
+  if (!settings.get().remoteStack) return null;
+  return registrarStore.report();
 }
 
 /** "Rescan with Claude" from the cloud: a discovery session in the project, by its name. */
@@ -1182,7 +1196,10 @@ const routes: [string, RegExp, Handler][] = [
     try {
       settings.update(patch);
       if ('remoteUsage' in patch || 'remoteDietActions' in patch) refreshUsage().catch((err) => console.error('Could not add up token use:', err));
-      if ('remoteStack' in patch) refreshStack();
+      if ('remoteStack' in patch) {
+        refreshStack();
+        refreshRegistrars();
+      }
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
     }
@@ -1199,6 +1216,25 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/cloud\/cancel$/, () => {
     cloud.cancelPairing();
     return cloud.get();
+  }],
+  // Registrars for Orchia Cloud's Renewals & domains (Stack lot 5). Secrets never come back to the page.
+  ['GET', /^\/api\/registrars$/, () => registrarStore.list()],
+  ['PUT', /^\/api\/registrars\/([\w-]+)$/, async (req, _url, [id]) => {
+    const body = await readJson(req);
+    try {
+      await registrarStore.set(id, body && typeof body === 'object' ? body : {});
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+    return registrarStore.list();
+  }],
+  ['DELETE', /^\/api\/registrars\/([\w-]+)$/, (_req, _url, [id]) => {
+    registrarStore.remove(id);
+    return registrarStore.list();
+  }],
+  ['POST', /^\/api\/registrars\/refresh$/, async () => {
+    await registrarStore.refresh(true);
+    return registrarStore.list();
   }],
   ['DELETE', /^\/api\/cloud$/, async () => {
     await cloud.disconnect();

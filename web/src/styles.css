@@ -4601,3 +4601,13 @@ textarea.schedule-input {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
+
+/* Registrars in Settings (Stack lot 5) */
+.registrars { display: flex; flex-direction: column; gap: 10px; }
+.registrar { display: flex; flex-direction: column; gap: 8px; }
+.registrar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.registrar-head .settings-desc { margin: 0; flex: 1 1 200px; }
+.registrar-form { display: flex; flex-direction: column; gap: 10px; padding-left: 2px; }
+.registrar-field { display: flex; flex-direction: column; gap: 4px; }
+.registrar-field .settings-desc { margin: 0; }
+.registrar-error { color: var(--danger); }

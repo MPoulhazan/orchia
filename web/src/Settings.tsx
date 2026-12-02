@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Monitor, Moon, Sun, X } from 'lucide-react';
-import { api, type AnswerCounts, type CloudStatus, type CopyMode, type PermissionMode, type Project, type Settings } from './api';
+import { api, type AnswerCounts, type CloudStatus, type CopyMode, type PermissionMode, type Project, type RegistrarInfo, type Settings } from './api';
 import { EFFORTS, MODELS } from './ModelPicker';
 import type { ThemePref } from './theme';
 import { HELP, permissionHelp } from './help';
@@ -380,6 +380,7 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           <Options items={ON_OFF} value={settings.remoteStack ? 'on' : 'off'} onChange={(v) => props.onChange({ remoteStack: v === 'on' })} />
         </Field>
       )}
+      {paired && settings.remoteStack && <RegistrarsField />}
       <Field
         label="What is sent"
         description={
@@ -437,8 +438,119 @@ function CloudSection(props: { cloud: CloudStatus; answerCounts: AnswerCounts; s
           {settings.remoteStack && (
             <li>For each project Claude mapped: its name, when the map was written, and for each part of its stack its kind, provider, name, the provider's id for it, plan, region and console link, and which parts call which. Never a secret or a variable's value</li>
           )}
+          {settings.remoteStack && (
+            <li>For each registrar you connect: each domain's name, expiry date, whether it renews on its own and its renewal price, whether it is locked against transfers, DNSSEC, its nameservers, and the last check's time and error. Never the API keys</li>
+          )}
         </ul>
       </Field>
     </section>
+  );
+}
+
+/**
+ * Registrars for the Renewals & domains tab of Orchia Cloud (Stack lot 5): read-only API access, the
+ * credentials kept on this computer. Saving checks them at once and says what came back.
+ */
+function RegistrarsField() {
+  const [list, setList] = useState<RegistrarInfo[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.registrars().then(setList).catch((err) => setError((err as Error).message));
+  }, []);
+
+  async function run(action: () => Promise<RegistrarInfo[]>) {
+    setBusy(true);
+    setError('');
+    try {
+      setList(await action());
+      setOpen(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const edit = (r: RegistrarInfo) => {
+    setOpen(r.id);
+    setValues(Object.fromEntries(r.fields.map((f) => [f.key, f.value])));
+  };
+
+  return (
+    <Field
+      label="Registrars"
+      description="Lets Orchia Cloud's Renewals & domains tab show when each domain expires, whether it renews on its own and for how much, whether it is locked against transfers, DNSSEC and who serves its DNS. Read-only API access: the keys stay on this computer, checked every 12 hours, and only those facts are sent."
+    >
+      <div className="registrars">
+        {list?.map((r) => (
+          <div key={r.id} className="registrar">
+            <div className="registrar-head">
+              <strong>{r.name}</strong>
+              <span className="settings-desc">
+                {!r.configured
+                  ? 'Not connected'
+                  : r.state === 'error'
+                    ? `Error: ${r.error}`
+                    : r.state === 'connected'
+                      ? `${r.domains} domain${r.domains === 1 ? '' : 's'}${r.checkedAt ? `, checked ${new Date(r.checkedAt).toLocaleString()}` : ''}`
+                      : 'Checking…'}
+              </span>
+              {open !== r.id && (
+                <button className="option" disabled={busy} onClick={() => edit(r)}>
+                  {r.configured ? 'Change' : 'Connect'}
+                </button>
+              )}
+              {open !== r.id && r.configured && (
+                <button className="option" disabled={busy} onClick={() => run(() => api.removeRegistrar(r.id))}>
+                  Remove
+                </button>
+              )}
+            </div>
+            {open === r.id && (
+              <form
+                className="registrar-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run(() => api.setRegistrar(r.id, values));
+                }}
+              >
+                {r.fields.map((f) => (
+                  <label key={f.key} className="registrar-field">
+                    <span>{f.label}</span>
+                    <input
+                      className="conn-name"
+                      type={f.secret ? 'password' : 'text'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={values[f.key] ?? ''}
+                      onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                    />
+                    <span className="settings-desc">{f.help}</span>
+                  </label>
+                ))}
+                <div className="option-row">
+                  <button className="option" type="submit" disabled={busy}>
+                    {busy ? 'Checking…' : 'Save and check'}
+                  </button>
+                  <button className="option" type="button" disabled={busy} onClick={() => setOpen(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        ))}
+        {list?.some((r) => r.configured) && (
+          <button className="option" disabled={busy} onClick={() => run(api.refreshRegistrars)}>
+            Check now
+          </button>
+        )}
+        {error && <p className="settings-desc registrar-error">{error}</p>}
+      </div>
+    </Field>
   );
 }
